@@ -1,0 +1,950 @@
+// interior.js — the store interior: refrigerators, gondolas with endcaps, the window chilled case,
+// the magazine rack and seasonal stand (both facing into the store), the ice-cream freezer, the L
+// counter with its appliances, back of house (staff door, locker, cart, clock), baskets and floor
+// marks, the wall lining, the slogan frieze, the ceiling fixtures, and the door-side details (the
+// 24H OPEN sticker and the A-frame on the sidewalk).
+// Owner: WP-interior. Contract: FINAL_SPEC §5 C-9.
+//
+// buildInterior(ctx, { roofGroup }) → Promise of { steam, fixtures } (paced with kit.pace())
+//   roofGroup   buildRoof().group: the ceiling fixtures go in it, so they fade with the ceiling
+//   steam       oden-well anchor { x, y, z } for the steam in effects.js
+//   fixtures    floor plan: [{ name, run, x0, x1, z0, z1 }] footprints. Units of one run stand against
+//               each other (the back-wall line-up, a gondola with its endcap or case, the L counter);
+//               between any two runs the clearance — the shortest distance between the two
+//               rectangles — is at least 0.75 m (FINAL_SPEC §3.1 rule C).
+//
+// HOW IT IS BUILT
+//   · Everything runs in kit.scope({ zone: 'interior', layer: DETAIL, cast: false }): interior ink,
+//     label kind 'interior', and nothing casts a shadow. The wall lining, the fridge light strips and
+//     the ceiling fixtures are on BASE (the road reflection sees them); the A-frame outside the door
+//     is built in the exterior zone like any street prop.
+//   · Products are instanced per primitive kind: one InstancedMesh per kind, toonInstanced(GLOW.product)
+//     with per-instance linear colour from PALETTE.products.
+//   · Fixture surfaces use GLOW.interior, magazine covers GLOW.product, emitters EMIT by role.
+//   · Labels are labelPanel / groundLabel at physical size. Back modes (IN-03): 'none' on a solid
+//     backer, 'double' for free-standing cards, signs and pennants, 'blank' for the 24H OPEN sticker on
+//     the glass and the seasonal sign (its back faces the window).
+//   · Every fixture stands on L.DATUM.FLOOR_Y; the ceiling fixtures sit flush under CEILING_Y.
+//   · Randomness: own stream seededRandom(93017) (empty back-row slots, chip-bag heights).
+import * as THREE from 'three';
+import {
+  world, box, cyl, tube, rod, panel, groundPanel, labelPanel, groundLabel, scope, pace, LAYERS, LABEL_PPM, seededRandom,
+} from './kit.js';
+import { toon, toonInstanced, GLOW, PALETTE, EMIT, white, metal, dark, teal, cream, glass } from './materials.js';
+import { L } from './layout.js';
+
+const { DATUM, INTERIOR, SHOP, BACK_DOOR } = L;
+const FLOOR_Y = DATUM.FLOOR_Y;
+const PRODUCT = PALETTE.products;
+
+// Interior surfaces (colours used only here; shared surfaces come from materials.js) ----------------
+const COLOR = Object.freeze({
+  fridgeBack: '#a9c2b4',
+  caseBack: '#94b4a5',
+  counter: '#98b7a2',
+  counterTop: '#eadbbc',
+  bench: '#b3c4b0',
+  freezerBasket: '#85a997',
+  standWood: '#c0b394',
+  locker: '#b2bdac',
+  cartBox: '#b9a27c',
+  cartBoxTop: '#c8b188',
+  cartTape: '#d3c299',
+  bagStack: '#dcdcc7',
+  posKeys: '#aebfb1',
+  receipt: '#ece5cc',
+  coinTray: '#9baea2',
+  warmerShelf: '#a79775',
+  odenDivider: '#97764a',
+  urnGauge: '#7dada6',
+  clockFace: '#ede5c5',
+  queueTape: '#b8a276',
+  magazineStrip: '#e2dec4',
+  friedFood: ['#bd945c', '#b88757'],
+});
+
+// Label styles (text colour on background) and the physical label sizes of IN-09 --------------------
+const STYLE = Object.freeze({
+  tag: { color: '#507567', bg: '#efe4c8' },
+  sign: { color: '#52796a', bg: '#e8dfc0' },
+  pennant: { color: '#57796b', bg: '#dedfc2' },
+  storeName: { color: '#e9e2c6', bg: '#528d7e' },
+  display: { kind: 'lit', color: '#c9e7c8', bg: '#426862' },
+  coffee: { color: '#d3e7bd', bg: '#3c645c' },
+  card: { color: '#5c7062', bg: '#e9d8ae' },
+  plate: { color: '#4f6e64', bg: '#ece6d0' },
+  notice: { color: '#6b8171', bg: '#e2d9b8' },
+  slogan: { color: '#527e6c', bg: '#e5d8b0' },
+  floor: { color: '#8a967e' },
+  sticker: { kind: 'lit', color: '#e4e4c2', bg: '#548d7c' },
+  poster: { kind: 'exterior', color: '#677c67', bg: '#e4d1a6' },
+});
+const PRICE_TAG = Object.freeze({ w: 0.135, h: 0.041 });
+const SIGN_H = 0.13;
+const PENNANT = Object.freeze({ w: 0.57, h: 0.105 });
+
+// Builds the interior (see the header). Returns a promise of { steam, fixtures }: the build is long, so
+// it paces the boot between its sections (kit.pace). A scope cannot span an await, so every section runs
+// in its own interior scope.
+const INTERIOR_SCOPE = Object.freeze({ zone: 'interior', layer: LAYERS.DETAIL, cast: false });
+
+export async function buildInterior(ctx, { roofGroup } = {}) {
+  const inside = (fn) => scope(INTERIOR_SCOPE, fn);
+  const shelf = createShelfKit();
+  const sections = [
+    () => refrigerators(shelf),
+    () => gondolas(shelf),
+    () => windowCase(shelf),
+    () => magazineRack(shelf),
+    () => seasonalStand(shelf),
+    () => endcaps(shelf),
+    () => freezer(shelf),
+    () => counter(shelf),
+    () => backOfHouse(shelf),
+    () => basketsAndFloorMarks(shelf),
+    lining,
+    sloganFrieze,
+    () => ceilingFixtures(roofGroup ?? world),
+    entrance,
+    () => shelf.flush(),
+  ];
+  for (const section of sections) {
+    inside(section);
+    await pace();
+  }
+  return {
+    steam: { x: 1.385, y: 1.60, z: -1.865 },
+    fixtures: shelf.fixtures,
+  };
+}
+
+// Shared helpers ---------------------------------------------------------------------------------
+// Fixture surface in a colour of its own (GLOW.interior, §2.3).
+function fixtureToon(color) {
+  return toon(color, GLOW.interior);
+}
+
+// The shared cream and metal as fixture surfaces (GLOW.interior, §2.3: gondolas, counters, the bag
+// dispenser, ...). The A-frame outside the door keeps the exterior ones.
+const creamFixture = fixtureToon(PALETTE.cream);
+const metalFixture = fixtureToon(PALETTE.metal);
+
+// Upright glass pane with the glazing's render order (§2.7).
+function glassPanel(x, y, z, w, h, rotation = 0, parent = world) {
+  const pane = panel(x, y, z, w, h, glass, rotation, parent);
+  pane.renderOrder = glass.userData.renderOrder ?? 0;
+  return pane;
+}
+
+// Flat glass lid facing up, with the glazing's render order.
+function glassLid(x, y, z, w, d, parent = world) {
+  const lid = groundPanel(x, y, z, w, d, glass, 0, parent);
+  lid.renderOrder = glass.userData.renderOrder ?? 0;
+  return lid;
+}
+
+// A turned fixture: a Group at (x, 0, z) turned by `turn` about y for its static parts, plus at(lx, lz)
+// → [wx, wz] for the instanced products, which live in world space (their angle is local + turn).
+function fixtureFrame(x, z, turn) {
+  const group = new THREE.Group();
+  group.position.set(x, 0, z);
+  group.rotation.y = turn;
+  world.add(group);
+  const c = Math.cos(turn);
+  const s = Math.sin(turn);
+  return {
+    group,
+    turn,
+    at(lx, lz) {
+      return [x + c * lx + s * lz, z - s * lx + c * lz];
+    },
+  };
+}
+
+// Shelf kit: instanced products, the labels shelves carry, and the fixture registry -----------------
+// Product sizes [w, height, d] in metres (chips: height plus up to 0.029 at random).
+const PRODUCT_SIZE = Object.freeze({
+  bottle: [0.075, 0.205, 0.075],
+  tea: [0.075, 0.225, 0.075],
+  milk: [0.092, 0.235, 0.077],
+  chips: [0.112, 0.19, 0.074],
+  noodles: [0.108, 0.095, 0.108],
+  bread: [0.137, 0.071, 0.083],
+  can: [0.069, 0.131, 0.069],
+  bento: [0.155, 0.052, 0.12],
+  rice: [0.109, 0.115, 0.059],
+  sandwich: [0.109, 0.115, 0.059],
+  dessert: [0.086, 0.081, 0.086],
+  toiletry: [0.086, 0.196, 0.065],
+  candy: [0.067, 0.114, 0.048],
+  pantry: [0.087, 0.183, 0.048],
+});
+
+function createShelfKit() {
+  const rand = seededRandom(93017);
+  const fixtures = [];
+  const primitives = productPrimitives();
+  const queued = new Map();
+
+  // Records a fixture footprint: centre (x, z), size w × d, and the run it belongs to.
+  function fixture(name, run, x, z, w, d) {
+    fixtures.push({ name, run, x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2 });
+  }
+
+  // Queues one product primitive standing at (x, bottom, z), sized w × height × d, turned by angle.
+  function part(kind, x, bottom, z, w, height, d, color, angle = 0) {
+    if (!queued.has(kind)) queued.set(kind, []);
+    queued.get(kind).push({ x, y: bottom, z, w, height, d, color, angle });
+  }
+
+  // Cream label band and a coloured stripe printed on the face of a package (flat plates facing out).
+  function packageMark(x, bottom, z, w, height, d, color, angle = 0) {
+    const band = d * 0.51 + 0.0015;
+    const stripe = band + 0.0015;
+    part('plate', x + Math.sin(angle) * band, bottom + height * 0.38, z + Math.cos(angle) * band, w * 0.58, height * 0.26, 1, '#eee5cb', angle);
+    part('plate', x + Math.sin(angle) * stripe, bottom + height * 0.48, z + Math.cos(angle) * stripe, w * 0.37, 0.008, 1, color, angle);
+  }
+
+  // One product of the given kind standing at (x, bottom, z), its front turned by angle.
+  function product(kind, x, bottom, z, color, angle = 0) {
+    const [w, baseHeight, d] = PRODUCT_SIZE[kind];
+    const height = kind === 'chips' ? baseHeight + rand() * 0.029 : baseHeight;
+    if (kind === 'bottle' || kind === 'tea') {
+      part('bottle', x, bottom, z, w, height, d, color, angle);
+      part('cylinder', x, bottom + height * 0.92, z, w * 0.44, 0.023, w * 0.44, '#e9e6d1');
+      part('cylinder', x, bottom + height * 0.30, z, w * 1.01, height * 0.29, w * 1.01, '#d9debc');
+      packageMark(x, bottom, z, w, height, d, color, angle);
+    } else if (kind === 'milk') {
+      part('carton', x, bottom, z, w, height, d, '#e5e2cf', angle);
+      part('box', x, bottom + height * 0.73, z, w * 0.84, 0.034, d * 0.9, color, angle);
+      packageMark(x, bottom, z, w, height, d, color, angle);
+    } else if (kind === 'chips') {
+      part('pouch', x, bottom, z, w, height, d, color, angle);
+      part('box', x, bottom + height - 0.006, z, w * 0.69, 0.009, d * 0.46, '#ddceaf', angle);
+      packageMark(x, bottom, z, w, height, d, '#7a6c52', angle);
+    } else if (kind === 'noodles') {
+      part('bowl', x, bottom, z, w, height, d, color);
+      part('cylinder', x, bottom + height, z, w * 1.03, 0.009, d * 1.03, '#e6d9ba');
+      packageMark(x, bottom, z, w, height, d, color, angle);
+    } else if (kind === 'bread') {
+      part('sphere', x, bottom, z, w, height, d, '#bf9767', angle);
+      part('box', x, bottom + 0.018, z, 0.032, 0.055, d * 0.89, '#e6d9b9', angle);
+    } else if (kind === 'can') {
+      part('cylinder', x, bottom, z, w, height, d, color);
+      part('cylinder', x, bottom + height, z, w * 0.93, 0.005, d * 0.93, '#b0bdb7');
+      packageMark(x, bottom, z, w, height, d, color, angle);
+    } else if (kind === 'bento') {
+      part('box', x, bottom, z, w, 0.017, d, '#4b5a57', angle);
+      part('box', x - 0.033, bottom + 0.017, z, 0.072, 0.024, 0.10, '#e9e2c7');
+      part('sphere', x + 0.036, bottom + 0.017, z - 0.03, 0.044, 0.024, 0.037, '#b48650');
+      part('sphere', x + 0.036, bottom + 0.017, z + 0.031, 0.039, 0.030, 0.034, '#83a375');
+      part('box', x, bottom + 0.043, z, w * 0.95, 0.004, 0.022, '#c6cdb7');
+    } else if (kind === 'rice' || kind === 'sandwich') {
+      part('triangle', x, bottom, z, w, height, d, '#e9e2c9', angle);
+      if (kind === 'rice') {
+        part('box', x, bottom, z + d * 0.49, w * 0.36, height * 0.44, 0.009, '#455853', angle);
+      } else {
+        part('triangle', x, bottom + 0.012, z + d * 0.51, w * 0.69, height * 0.72, 0.003, '#c9b16d', angle);
+        part('triangle', x, bottom + 0.014, z + d * 0.54, w * 0.44, height * 0.45, 0.003, '#91aa79', angle);
+      }
+    } else if (kind === 'dessert') {
+      part('bowl', x, bottom, z, w, height, d, '#e7ddc1');
+      part('sphere', x, bottom + height, z, w * 0.92, 0.038, d * 0.92, color);
+    } else if (kind === 'toiletry') {
+      part('bottle', x, bottom, z, w, height, d, '#d7e1d6');
+      part('box', x, bottom + height, z, w * 0.48, 0.018, d * 0.55, color);
+      packageMark(x, bottom, z, w, height, d, color, angle);
+    } else {
+      // 'candy' and 'pantry' boxes.
+      part('box', x, bottom, z, w, height, d, color, angle);
+      packageMark(x, bottom, z, w, height, d, '#858979', angle);
+      part('box', x, bottom + height - 0.012, z, w * 0.95, 0.011, d * 0.94, '#d6d2b8', angle);
+    }
+  }
+
+  // Price tag (0.135 × 0.041) facing +z, turned by rotation.
+  function priceTag(x, y, z, text, rotation = 0, parent = world) {
+    return labelPanel(x, y, z, PRICE_TAG.w, PRICE_TAG.h, text, STYLE.tag, rotation, parent);
+  }
+
+  // Category sign, w × 0.13, with a back mode (and extra label options, e.g. a density cap).
+  function sign(x, y, z, w, text, back = 'none', rotation = 0, parent = world, extra = {}) {
+    return labelPanel(x, y, z, w, SIGN_H, text, { ...STYLE.sign, back, ...extra }, rotation, parent);
+  }
+
+  // Turns the queued products into one InstancedMesh per primitive kind (IN-06).
+  function flush() {
+    const placement = new THREE.Object3D();
+    const color = new THREE.Color();
+    for (const [kind, list] of queued) {
+      const mesh = new THREE.InstancedMesh(primitives[kind], toonInstanced(GLOW.product), list.length);
+      list.forEach((p, i) => {
+        placement.position.set(p.x, p.y, p.z);
+        placement.scale.set(p.w, p.height, p.d);
+        placement.rotation.set(0, p.angle, 0);
+        placement.updateMatrix();
+        mesh.setMatrixAt(i, placement.matrix);
+        mesh.setColorAt(i, color.set(p.color));
+      });
+      mesh.instanceMatrix.setUsage(THREE.StaticDrawUsage);
+      mesh.instanceColor.setUsage(THREE.StaticDrawUsage);
+      mesh.name = 'products-' + kind;
+      mesh.layers.set(LAYERS.DETAIL);
+      mesh.castShadow = false;
+      mesh.receiveShadow = true;
+      mesh.computeBoundingSphere();
+      world.add(mesh);
+    }
+    queued.clear();
+  }
+
+  return { rand, fixtures, fixture, part, product, priceTag, sign, flush };
+}
+
+// Unit product primitives standing on y = 0, with the IN-10 segment counts. `plate` is a quad facing +z
+// for print on a package face (2 triangles where a 3 mm box took 12; its sides never show).
+const SEGMENTS = Object.freeze({ cylinder: 8, bowl: 8, sphere: [8, 6], bottle: 8, pouch: 6 });
+
+function productPrimitives() {
+  const standing = (geometry) => geometry.translate(0, 0.5, 0);
+  const lathe = (points, segments) => new THREE.LatheGeometry(points.map(([x, y]) => new THREE.Vector2(x, y)), segments);
+  return {
+    box: standing(new THREE.BoxGeometry(1, 1, 1)),
+    plate: standing(new THREE.PlaneGeometry(1, 1)),
+    cylinder: standing(new THREE.CylinderGeometry(0.5, 0.5, 1, SEGMENTS.cylinder)),
+    bowl: standing(new THREE.CylinderGeometry(0.5, 0.37, 1, SEGMENTS.bowl)),
+    sphere: standing(new THREE.SphereGeometry(0.5, ...SEGMENTS.sphere)),
+    bottle: lathe([[0, 0], [0.37, 0], [0.46, 0.035], [0.47, 0.62], [0.40, 0.76], [0.20, 0.83], [0.19, 1], [0, 1]], SEGMENTS.bottle),
+    pouch: lathe([[0, 0], [0.36, 0], [0.49, 0.15], [0.52, 0.58], [0.40, 0.90], [0.34, 1], [0, 1]], SEGMENTS.pouch),
+    triangle: prism([[-0.5, 0], [0.5, 0], [0, 1]]),
+    carton: prism([[-0.5, 0], [0.5, 0], [0.5, 0.80], [0, 1], [-0.5, 0.80]]),
+  };
+}
+
+// Unit-depth extrusion of a 2D outline, centred on z.
+function prism(points) {
+  const shape = new THREE.Shape();
+  points.forEach(([x, y], i) => (i ? shape.lineTo(x, y) : shape.moveTo(x, y)));
+  shape.closePath();
+  const geometry = new THREE.ExtrudeGeometry(shape, { depth: 1, bevelEnabled: false });
+  geometry.translate(0, 0, -0.5);
+  return geometry;
+}
+
+// Refrigerators ------------------------------------------------------------------------------------
+// Three walk-up refrigerator bays along the back wall: hollow cabinets with five shelves of products,
+// a lit header with its sign, side light strips, and two glass doors each.
+const FRIDGE = Object.freeze({ w: 1.60, d: 0.60, z: -4.44, shelf0: 0.574, shelfPitch: 0.399, shelves: 5 });
+const FRIDGES = Object.freeze([
+  { x: -3.85, kind: 'drink', title: 'ドリンク' },
+  { x: -2.20, kind: 'milk', title: 'ミルク・お茶' },
+  { x: -0.55, kind: 'food', title: 'お弁当・サンド' },
+]);
+const FOOD_ROWS = Object.freeze(['bento', 'rice', 'sandwich', 'dessert', 'bento']);
+
+function refrigerators(shelf) {
+  for (const unit of FRIDGES) refrigerator(shelf, unit);
+}
+
+function refrigerator(shelf, { x, kind, title }) {
+  const { rand, fixture, product, priceTag, sign } = shelf;
+  const { w, d, z } = FRIDGE;
+  fixture('refrigerator-' + kind, 'back-wall', x, z, w, d);
+
+  // Cabinet: plinth, back panel and sides from the floor to the top, and the top.
+  const cabinetTop = 2.80;
+  const cabinetY = (FLOOR_Y + cabinetTop) / 2;
+  const cabinetH = cabinetTop - FLOOR_Y;
+  box(x, FLOOR_Y + 0.057, z, w, 0.112, d, white);
+  box(x, cabinetY, z - 0.277, w, cabinetH, 0.045, fixtureToon(COLOR.fridgeBack));
+  for (const side of [-1, 1]) box(x + side * (w / 2 - 0.025), cabinetY, z, 0.045, cabinetH, d, white);
+  box(x, 2.83, z, w, 0.095, d, white);
+
+  // Lit header and side strips (on BASE, so the road reflection shows them), and the header sign.
+  scope({ layer: LAYERS.BASE }, () => {
+    box(x, 2.69, z + 0.305, w - 0.035, 0.183, 0.035, EMIT.fridgeStrip, world, false);
+    for (const side of [-1, 1]) box(x + side * 0.728, 1.62, z + 0.235, 0.018, 1.96, 0.018, EMIT.fridgeStrip, world, false);
+  });
+  sign(x, 2.69, z + 0.3235, w - 0.10, title, 'none', 0, world, { ppm: LABEL_PPM.high });
+
+  // Shelves with products two deep and price tags on the shelf lips.
+  const food = kind === 'food';
+  const cols = food ? 9 : 12;
+  const pitch = (w - 0.16) / cols;
+  for (let row = 0; row < FRIDGE.shelves; row++) {
+    const y = FRIDGE.shelf0 + row * FRIDGE.shelfPitch;
+    box(x, y - 0.014, z + 0.015, w - 0.09, 0.027, d - 0.11, white, world, false);
+    box(x, y - 0.014, z + 0.275, w - 0.09, 0.053, 0.025, creamFixture, world, false);
+    for (let col = 0; col < cols; col++) {
+      for (let back = 0; back < 2; back++) {
+        // rand() runs for every slot (front and back) to keep the stream order.
+        if (rand() < 0.025 && back === 1) continue;
+        const drinkKind = row === 0 ? 'can' : 'bottle';
+        const pKind = food ? FOOD_ROWS[row] : kind === 'milk' ? (row % 2 ? 'milk' : 'tea') : drinkKind;
+        const px = x - (w - 0.16) / 2 + pitch * (col + 0.5);
+        const pz = z + (food ? -0.067 : 0.003) + back * 0.16;
+        product(pKind, px, y, pz, PRODUCT[(col + row * 2) % PRODUCT.length]);
+      }
+    }
+    for (let i = 0; i < 6; i++) priceTag(x - 0.62 + i * 0.247, y - 0.009, z + 0.2885, food ? '¥298' : '¥148');
+  }
+
+  // Two glass doors with handles (on two standoffs from the glass), and the centre post.
+  for (const side of [-1, 1]) {
+    const handleX = x + side * 0.40 + 0.304;
+    glassPanel(x + side * 0.40, 1.56, z + 0.317, 0.751, 2.083);
+    box(handleX, 1.52, z + 0.344, 0.023, 0.55, 0.030, metalFixture, world, false);
+    for (const dy of [-0.24, 0.24]) box(handleX, 1.52 + dy, z + 0.323, 0.015, 0.02, 0.012, metalFixture, world, false);
+  }
+  box(x, 1.56, z + 0.329, 0.035, 2.12, 0.04, metalFixture, world, false);
+}
+
+// Gondolas -----------------------------------------------------------------------------------------
+// Three double-sided gondolas on the L.INTERIOR rows leave 0.75 m aisles: a low front row, a snack row
+// and a taller pantry row. Each section holds one category on every tier, under a promotion pennant.
+const GONDOLAS = Object.freeze([
+  { name: 'gondola-front', tiers: [0.53, 0.85, 1.17], sections: ['bread', 'candy', 'chips'] },
+  { name: 'gondola-middle', tiers: [0.53, 0.86, 1.19, 1.52], sections: ['noodles', 'candy', 'chips'] },
+  { name: 'gondola-rear', tiers: [0.53, 0.90, 1.27, 1.64], sections: ['toiletry', 'bottle', 'pantry'] },
+]);
+const GONDOLA_COLS = 20;
+const GONDOLA_PITCH = 0.1517;
+const SECTION_COLS = Object.freeze([[0, 6], [7, 13], [14, 19]]);
+const PENNANT_TEXT = Object.freeze(['新商品', 'おすすめ', 'お買い得']);
+const LIP = Object.freeze({ z: 0.252, inner: 0.243 });   // 18 mm price-tag lip at ±0.252
+
+function gondolas(shelf) {
+  GONDOLAS.forEach((spec, i) => gondola(shelf, spec, INTERIOR.gondolaZ[i]));
+}
+
+function sectionOf(col) {
+  return SECTION_COLS.findIndex(([first, last]) => col >= first && col <= last);
+}
+
+// Distance of a product row from the gondola centre line: the outer row stops at the lip, the inner
+// row keeps clear of it (IN-01 offsets 0.09 and 0.205, pulled in for deep products).
+function rowOffset(kind, behind) {
+  const depth = PRODUCT_SIZE[kind][2];
+  const outer = Math.min(0.205, LIP.inner - depth / 2);
+  return behind ? outer : Math.min(0.09, outer - depth - 0.002);
+}
+
+function gondola(shelf, { name, tiers, sections }, z) {
+  const { rand, fixture, product, priceTag } = shelf;
+  const x = INTERIOR.gondolaX;
+  const w = INTERIOR.gondolaW;
+  const d = INTERIOR.gondolaDepth;
+  const top = tiers.at(-1);
+  const colX = (col) => x - w / 2 + 0.107 + col * GONDOLA_PITCH;
+  fixture(name, name, x, z, w, d);
+
+  // Base, backboard and end panels.
+  box(x, FLOOR_Y + 0.057, z, w, 0.114, d, creamFixture);
+  box(x, top / 2 + 0.20, z, w - 0.04, top - 0.38, 0.030, creamFixture, world, false);
+  for (const end of [-1, 1]) box(x + end * (w / 2 - 0.029), (top + 0.39) / 2, z, 0.031, top - 0.39, 0.48, metalFixture, world, false);
+
+  // Shelves and lips; products two deep on each face; price tags on the lips.
+  tiers.forEach((y, row) => {
+    box(x, y - 0.015, z, w, 0.030, d, white, world, false);
+    for (const side of [-1, 1]) {
+      box(x, y - 0.015, z + side * LIP.z, w, 0.046, 0.018, creamFixture, world, false);
+      const facing = side < 0 ? Math.PI : 0;
+      for (let col = 0; col < GONDOLA_COLS; col++) {
+        const kind = sections[sectionOf(col)];
+        for (let behind = 0; behind < 2; behind++) {
+          // rand() runs only for back-row slots.
+          if (behind === 1 && rand() < 0.065) continue;
+          const colour = PRODUCT[(Math.floor(col / 4) + row) % PRODUCT.length];
+          product(kind, colX(col), y, z + side * rowOffset(kind, behind), colour, facing);
+        }
+      }
+      for (let i = 0; i < 10; i++) {
+        priceTag(x - 1.40 + i * 0.310, y - 0.012, z + side * (LIP.z + 0.010), i % 4 === 1 ? '¥108' : '¥158', facing);
+      }
+    }
+  });
+
+  // One double-sided pennant per section, on a post rising from the backboard.
+  SECTION_COLS.forEach(([first, last], s) => {
+    const px = (colX(first) + colX(last)) / 2;
+    const y = top + 0.32;
+    rod([px, top, z], [px, y - PENNANT.h / 2, z], 0.007, metalFixture);
+    labelPanel(px, y, z, PENNANT.w, PENNANT.h, PENNANT_TEXT[s], { ...STYLE.pennant, back: 'double' });
+  });
+}
+
+// Window chilled case ------------------------------------------------------------------------------
+// Open chilled case at the window end of the front gondola row, facing the glass (customers stand
+// between it and the window). Its sign stands free on two posts, so it reads from both sides.
+const CASE = Object.freeze({ x: -0.56, z: -0.475, w: 1.10, d: 0.65, shelves: [0.536, 0.817, 1.098] });
+const CASE_ROWS = Object.freeze(['dessert', 'sandwich', 'rice']);
+
+function windowCase(shelf) {
+  const { rand, fixture, product, priceTag, sign } = shelf;
+  const { x, z, w, d } = CASE;
+  fixture('window-chilled-case', 'gondola-front', x, z, w, d);
+  box(x, FLOOR_Y + 0.049, z, w, 0.096, d, white);
+  for (const side of [-1, 1]) box(x + side * 0.53, 0.814, z, 0.036, 0.78, d, white, world, false);
+  box(x, 0.82, z - 0.302, w - 0.01, 0.80, 0.035, fixtureToon(COLOR.caseBack));
+
+  const shelfFront = z + 0.29;
+  CASE.shelves.forEach((y, row) => {
+    box(x, y - 0.018, z, 1.03, 0.036, 0.58, white, world, false);
+    for (let col = 0; col < 8; col++) {
+      for (let depth = 0; depth < 3; depth++) {
+        if (rand() < 0.028) continue;
+        product(CASE_ROWS[row], x - 0.455 + col * 0.132, y, z - 0.21 + depth * 0.183, PRODUCT[col % PRODUCT.length]);
+      }
+    }
+    for (let col = 0; col < 5; col++) priceTag(x - 0.43 + col * 0.213, y - 0.010, shelfFront + 0.001, row === 0 ? '¥198' : '¥138');
+  });
+  glassPanel(x, 0.88, z + 0.334, 1.00, 0.60);
+
+  const signY = 1.292;
+  const signZ = z - 0.282;
+  sign(x, signY, signZ, 0.99, 'おにぎり・スイーツ', 'double');
+  for (const side of [-1, 1]) {
+    const postX = x + side * (0.99 / 2 + 0.007);
+    rod([postX, 1.205, signZ], [postX, signY + SIGN_H / 2, signZ], 0.007, metalFixture);
+  }
+}
+
+// Window fixtures: magazine rack and seasonal stand ---------------------------------------------------
+// Both stand against the front glazing with their backs to the window, so magazines, products and signs
+// face into the store. They are built in local space with +z as the customer side, then turned by π.
+const MAGAZINES = Object.freeze(['旅', '暮らし', 'COFFEE', '週刊', '本', '食']);
+
+function magazineRack(shelf) {
+  const { fixture, part, sign } = shelf;
+  const rack = fixtureFrame(-3.98, 0.56, Math.PI);
+  const g = rack.group;
+  fixture('magazine-rack', 'magazines', -3.98, 0.56, 1.06, 0.24);
+  box(0, FLOOR_Y + 0.056, 0, 1.06, 0.112, 0.24, metalFixture, g);
+  box(0, 0.945, -0.10, 1.06, 1.00, 0.022, creamFixture, g, false);
+  for (let row = 0; row < 3; row++) {
+    const y = 0.58 + row * 0.265;
+    const shelfTop = y - 0.0055;
+    box(0, y - 0.023, 0.016, 1.04, 0.035, 0.23, metalFixture, g, false);
+    for (let i = 0; i < MAGAZINES.length; i++) {
+      const lx = -0.445 + i * 0.177;
+      const cover = toon(PRODUCT[(i + row * 2) % PRODUCT.length], GLOW.product);
+      box(lx, shelfTop + 0.108, 0.03, 0.158, 0.216, 0.026, cover, g, false);
+      labelPanel(lx, shelfTop + 0.158, 0.044, 0.126, 0.052, MAGAZINES[i], STYLE.tag, 0, g);
+      const [wx, wz] = rack.at(lx, 0.044);
+      part('plate', wx, shelfTop + 0.041, wz, 0.12, 0.035, 1, COLOR.magazineStrip, rack.turn);
+    }
+  }
+  sign(0, 1.375, -0.088, 1.04, '雑誌・BOOKS', 'none', 0, g);
+}
+
+function seasonalStand(shelf) {
+  const { fixture, product, sign } = shelf;
+  const stand = fixtureFrame(-2.29, 0.58, Math.PI);
+  const g = stand.group;
+  const wood = fixtureToon(COLOR.standWood);
+  const baseTop = FLOOR_Y + 0.12;
+  const shelfTops = [0.549, 0.819, 1.089];
+  fixture('seasonal-stand', 'seasonal', -2.29, 0.58, 0.48, 0.22);
+  box(0, baseTop - 0.06, 0, 0.48, 0.12, 0.22, wood, g);
+  // Three shelves on four slim corner posts (the stand stays see-through from the window).
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) rod([sx * 0.228, baseTop, sz * 0.103], [sx * 0.228, shelfTops[2] + 0.011, sz * 0.103], 0.008, metalFixture, g);
+  }
+  for (const top of shelfTops) {
+    box(0, top - 0.015, 0, 0.48, 0.030, 0.23, white, g, false);
+    for (let i = 0; i < 3; i++) {
+      const [wx, wz] = stand.at(-0.16 + i * 0.16, 0.005);
+      product(top > 0.9 ? 'chips' : 'bread', wx, top, wz, PRODUCT[i + 1], stand.turn);
+    }
+  }
+  // Sign on a post standing on the top shelf; its blank back faces the window.
+  const signY = 1.40;
+  rod([0, shelfTops[2], -0.10], [0, signY + SIGN_H / 2 - 0.01, -0.10], 0.010, metalFixture, g);
+  sign(0, signY, -0.086, 0.50, '秋の新作', 'blank', 0, g);
+}
+
+// Endcaps ------------------------------------------------------------------------------------------
+// Drink endcaps at the aisle ends of the middle and rear gondolas, facing the main aisle (+x), with a
+// back upright carrying the shelves.
+const ENDCAP = Object.freeze({ x: -1.11, w: 0.30, tiers: [0.52, 0.86, 1.20] });
+
+function endcaps(shelf) {
+  const { fixture, product, priceTag } = shelf;
+  const { x, w, tiers } = ENDCAP;
+  const d = INTERIOR.gondolaDepth;
+  const face = x + w / 2;
+  const units = [
+    { run: 'gondola-middle', z: INTERIOR.gondolaZ[1], kind: 'can' },
+    { run: 'gondola-rear', z: INTERIOR.gondolaZ[2], kind: 'bottle' },
+  ];
+  for (const { run, z, kind } of units) {
+    fixture('endcap-' + kind, run, x, z, w, d);
+    box(x, FLOOR_Y + 0.054, z, w, 0.108, d, creamFixture);
+    box(x - w / 2 + 0.015, 0.9635, z, 0.03, 0.933, d, creamFixture, world, false);
+    for (const y of tiers) {
+      box(x, y - 0.014, z, w, 0.028, d, white, world, false);
+      for (let col = 0; col < 2; col++) {
+        for (let k = 0; k < 4; k++) {
+          product(kind, x - 0.08 + col * 0.15, y, z - 0.17 + k * 0.115, PRODUCT[(col + k) % PRODUCT.length], Math.PI / 2);
+        }
+      }
+      priceTag(face + 0.001, y - 0.01, z, '¥118', Math.PI / 2);
+    }
+  }
+}
+
+// Ice-cream freezer --------------------------------------------------------------------------------
+// Chest freezer at the back of the main aisle with its long side along z, so 0.75 m stays free to the
+// endcaps, the food fridge and the counter return. Built in local space (+z = front), turned to face
+// the main aisle (+x): label and lid handles on that side.
+function freezer(shelf) {
+  const { fixture, product } = shelf;
+  const chest = fixtureFrame(0.09, -3.01, Math.PI / 2);
+  const g = chest.group;
+  fixture('ice-cream-freezer', 'freezer', 0.09, -3.01, 0.60, 0.74);
+  box(0, FLOOR_Y + 0.05, 0, 0.74, 0.10, 0.60, white, g);
+  for (const side of [-1, 1]) box(side * 0.35, 0.741, 0, 0.038, 0.55, 0.60, white, g);
+  for (const side of [-1, 1]) box(0, 0.741, side * 0.279, 0.70, 0.55, 0.034, white, g, false);
+  box(0, 0.561, 0, 0.66, 0.025, 0.50, fixtureToon(COLOR.freezerBasket), g);
+  for (let i = 0; i < 4; i++) {
+    for (let j = 0; j < 4; j++) {
+      const [wx, wz] = chest.at(-0.25 + i * 0.16, -0.20 + j * 0.13);
+      product('dessert', wx, 0.574, wz, PRODUCT[(i + j) % PRODUCT.length]);
+    }
+  }
+  // Two sliding glass lids in metal frames resting on the rim, each with a handle on its front rail.
+  const rim = 0.741 + 0.275;
+  const lid = { w: 0.34, d: 0.524, rail: 0.015 };
+  for (const side of [-1, 1]) {
+    const cx = side * (lid.w / 2 + 0.005);
+    glassLid(cx, rim + 0.005, 0, lid.w, lid.d, g);
+    for (const end of [-1, 1]) {
+      box(cx, rim + 0.005, end * (lid.d - lid.rail) / 2, lid.w, 0.01, lid.rail, metalFixture, g, false);
+      box(cx + end * (lid.w - lid.rail) / 2, rim + 0.005, 0, lid.rail, 0.01, lid.d - 2 * lid.rail, metalFixture, g, false);
+    }
+    box(cx, rim + 0.0165, (lid.d - lid.rail) / 2, 0.12, 0.013, lid.rail, metalFixture, g, false);
+  }
+  labelPanel(0, 0.82, 0.297, 0.52, 0.12, 'アイス', { ...STYLE.tag, sub: 'ICE CREAM' }, 0, g);
+}
+
+// Counter ------------------------------------------------------------------------------------------
+// L counter (the front with the register, the return with the oden well) and the rear appliance bench;
+// the staff stand between the return and the bench (0.78 m).
+const WORKTOP_Y = 1.463;
+const BENCH_Y = 1.443;
+
+function counter(shelf) {
+  const { fixture } = shelf;
+  // The front's footprint includes the impulse shelves on its customer face (to z −.545).
+  fixture('counter-front', 'counter', 1.92, -0.9275, 1.45, 0.765);
+  fixture('counter-return', 'counter', 1.385, -1.99, 0.38, 1.35);
+  fixture('appliance-bench', 'counter', 2.55, -2.095, 0.39, 1.43);
+  const body = fixtureToon(COLOR.counter);
+  const worktop = fixtureToon(COLOR.counterTop);
+  box(1.92, 0.891, -0.965, 1.45, 1.004, 0.69, body);
+  box(1.92, 1.428, -0.965, 1.49, 0.070, 0.73, worktop);
+  box(1.385, 0.891, -1.99, 0.38, 1.004, 1.35, body);
+  box(1.385, 1.428, -1.99, 0.42, 0.070, 1.39, worktop);
+  register(shelf);
+  impulseShelves(shelf);
+  hotFoodWarmer(shelf);
+  odenWell(shelf);
+  applianceBench();
+  counterCard();
+}
+
+// Store-name band, register with keypad and customer display, scanner, printer and coin tray.
+function register({ part }) {
+  const top = WORKTOP_Y;
+  box(1.92, 1.30, -0.611, 1.31, 0.14, 0.018, teal, world, false);
+  labelPanel(1.92, 1.30, -0.601, 0.90, 0.10, 'こもれび マート', STYLE.storeName);
+
+  box(1.58, top + 0.0435, -0.94, 0.38, 0.087, 0.29, dark);
+  box(1.565, top + 0.018, -0.72, 0.32, 0.036, 0.151, dark);
+  for (let i = 0; i < 5; i++) {
+    for (let j = 0; j < 3; j++) part('box', 1.44 + i * 0.059, top + 0.036, -0.77 + j * 0.045, 0.041, 0.008, 0.03, COLOR.posKeys);
+  }
+  rod([1.58, top + 0.087, -1.00], [1.58, 1.79, -1.05], 0.024, metalFixture);
+  const display = new THREE.Group();
+  display.position.set(1.58, 1.835, -1.044);
+  display.rotation.x = -0.15;
+  world.add(display);
+  box(0, 0, 0, 0.38, 0.258, 0.051, dark, display);
+  labelPanel(0, 0, 0.0265, 0.326, 0.20, '¥ 398', STYLE.display, 0, display);
+
+  box(1.91, top + 0.03, -1.033, 0.18, 0.06, 0.23, metalFixture);
+  box(1.91, top + 0.064, -1.033, 0.128, 0.008, 0.174, EMIT.scanner, world, false);
+  box(1.83, top + 0.0745, -0.81, 0.125, 0.149, 0.14, white);
+  box(1.83, top + 0.1575, -0.754, 0.097, 0.017, 0.076, fixtureToon(COLOR.receipt), world, false);
+  box(1.95, top + 0.0135, -0.67, 0.22, 0.027, 0.095, fixtureToon(COLOR.coinTray), world, false);
+}
+
+// Impulse sweets on the customer face below the name band, and the carrier-bag dispenser.
+function impulseShelves({ product }) {
+  for (let row = 0; row < 2; row++) {
+    const y = 0.83 + row * 0.20;
+    box(2.1, y, -0.5825, 0.80, 0.023, 0.075, creamFixture, world, false);
+    for (let i = 0; i < 9; i++) product('candy', 1.754 + i * 0.086, y + 0.0115, -0.574, PRODUCT[Math.floor(i / 3)]);
+  }
+  box(1.22, 1.16, -0.85, 0.07, 0.32, 0.25, metalFixture);
+  for (let i = 0; i < 6; i++) box(1.185, 1.17, -0.94 + i * 0.033, 0.018, 0.27, 0.027, fixtureToon(COLOR.bagStack), world, false);
+  rod([1.17, 1.29, -0.98], [1.17, 1.29, -0.70], 0.009, metalFixture);
+}
+
+// Fried-food warmer: frame, two shelves of food, front glass, the warm strip (EMIT.warmer), its sign.
+function hotFoodWarmer({ part, sign }) {
+  box(2.28, WORKTOP_Y + 0.03, -0.963, 0.49, 0.06, 0.48, creamFixture);
+  for (const x of [2.05, 2.51]) {
+    for (const z of [-1.187, -0.739]) box(x, 1.75, z, 0.015, 0.455, 0.015, metalFixture, world, false);
+  }
+  const roofTop = 1.9985;
+  box(2.28, roofTop - 0.0205, -0.963, 0.51, 0.041, 0.50, creamFixture);
+  glassPanel(2.28, 1.75, -0.73, 0.462, 0.416);
+  for (const y of [1.532, 1.736]) {
+    box(2.28, y - 0.01, -0.963, 0.445, 0.018, 0.408, fixtureToon(COLOR.warmerShelf), world, false);
+    for (let i = 0; i < 4; i++) {
+      for (let j = 0; j < 3; j++) {
+        part('sphere', 2.116 + i * 0.108, y - 0.001, -1.105 + j * 0.13, 0.085, 0.058, 0.079, COLOR.friedFood[i % 2]);
+      }
+    }
+  }
+  box(2.28, 1.948, -0.98, 0.413, 0.017, 0.038, EMIT.warmer, world, false);
+  sign(2.28, roofTop + SIGN_H / 2, -0.99, 0.52, 'あつあつ', 'double');
+}
+
+// Divided oden well on the return with a side label, and a cup of chopsticks.
+function odenWell({ part }) {
+  const wellTop = WORKTOP_Y + 0.086;
+  box(1.385, WORKTOP_Y + 0.043, -1.865, 0.304, 0.086, 0.472, metalFixture);
+  for (let i = 0; i < 2; i++) {
+    for (let j = 0; j < 3; j++) {
+      const x = 1.317 + i * 0.136;
+      const z = -2.015 + j * 0.15;
+      box(x, wellTop + 0.006, z, 0.126, 0.012, 0.137, fixtureToon(COLOR.odenDivider), world, false);
+      part(j === 1 ? 'bowl' : 'sphere', x, wellTop + 0.012, z, 0.066, 0.035, 0.066, j === 2 ? '#dec392' : '#d3b98b');
+    }
+  }
+  labelPanel(1.385 - 0.153, WORKTOP_Y + 0.043, -1.865, 0.38, 0.07, 'おでん', STYLE.tag, -Math.PI / 2);
+  cyl(1.385, WORKTOP_Y + 0.073, -2.30, 0.063, 0.146, creamFixture);
+  for (let i = 0; i < 7; i++) rod([1.35 + i * 0.011, WORKTOP_Y + 0.057, -2.30], [1.35 + i * 0.011, WORKTOP_Y + 0.287, -2.30], 0.0035, metalFixture);
+}
+
+// Rear bench: coffee machine (the cup on its drip tray), hot-water urn with cups, microwave.
+function applianceBench() {
+  const top = BENCH_Y;
+  box(2.55, 0.887, -2.095, 0.39, 0.996, 1.43, fixtureToon(COLOR.bench));
+  box(2.55, top - 0.029, -2.095, 0.42, 0.058, 1.45, creamFixture);
+
+  box(2.53, top + 0.243, -2.54, 0.32, 0.486, 0.37, dark);
+  box(2.32, 1.55, -2.54, 0.10, 0.024, 0.14, metalFixture, world, false);
+  labelPanel(2.369, 1.803, -2.54, 0.24, 0.14, 'COFFEE', STYLE.coffee, -Math.PI / 2);
+  rod([2.369, 1.69, -2.54], [2.317, 1.69, -2.54], 0.015, metalFixture);
+  cyl(2.31, 1.562 + 0.0475, -2.54, 0.043, 0.095, white);
+
+  const urnY = top + 0.17;
+  cyl(2.53, urnY, -2.082, 0.104, 0.34, white);
+  cyl(2.53, urnY + 0.1825, -2.082, 0.11, 0.025, dark);
+  box(2.4205, urnY - 0.019, -2.082, 0.011, 0.18, 0.032, fixtureToon(COLOR.urnGauge), world, false);
+  rod([2.43, urnY - 0.089, -2.082], [2.35, urnY - 0.089, -2.082], 0.012, metalFixture);
+  box(2.31, top + 0.005, -2.14, 0.19, 0.010, 0.20, metalFixture, world, false);
+  for (let i = 0; i < 4; i++) cyl(2.31, top + 0.0255 + i * 0.019, -2.14, 0.035, 0.031, white);
+
+  // Microwave: dark door window, handle and three buttons on its face (x 2.375).
+  const face = 2.375;
+  box(2.54, top + 0.16, -1.591, 0.33, 0.32, 0.415, white);
+  box(face - 0.0015, top + 0.165, -1.61, 0.003, 0.19, 0.29, dark, world, false);
+  box(face - 0.014, top + 0.164, -1.765, 0.028, 0.20, 0.018, metalFixture, world, false);
+  for (let i = 0; i < 3; i++) {
+    const button = cyl(face - 0.0045, top + 0.10 + i * 0.06, -1.42, 0.010, 0.009, metalFixture);
+    button.rotation.z = Math.PI / 2;
+  }
+}
+
+// Coffee POP card standing in a base on the return, readable from both sides.
+function counterCard() {
+  const top = WORKTOP_Y;
+  box(1.37, top + 0.0075, -2.53, 0.17, 0.015, 0.07, metalFixture, world, false);
+  labelPanel(1.37, top + 0.015 + 0.085, -2.53, 0.15, 0.17, '¥120', { ...STYLE.card, sub: 'COFFEE', back: 'double' });
+}
+
+// Back of house --------------------------------------------------------------------------------------
+// The staff door is the inside face of the back door at L.BACK_DOOR.x (the same 0.92 × 2.06 leaf in a
+// 1.02 × 2.11 frame as outside), a staff locker with the delivery notice above it, a restocking cart
+// parked against the locker, and the clock over the door.
+function backOfHouse(shelf) {
+  staffDoor();
+  locker(shelf);
+  restockingCart(shelf);
+  wallClock();
+}
+
+function staffDoor() {
+  const x = BACK_DOOR.x;
+  const wall = SHOP.inner.z0;
+  const leafZ = wall + 0.024;
+  const leafFront = leafZ + 0.02;
+  box(x, FLOOR_Y + 1.03, leafZ, 0.92, 2.06, 0.04, fixtureToon(PALETTE.backDoor));
+  const frameZ = wall + 0.0325;
+  for (const side of [-1, 1]) box(x + side * 0.485, FLOOR_Y + 1.055, frameZ, 0.05, 2.11, 0.065, metalFixture, world, false);
+  box(x, FLOOR_Y + 2.085, frameZ, 1.02, 0.05, 0.065, metalFixture, world, false);
+  // Kick plate, plate at eye level, lever handle on the lock side.
+  box(x, FLOOR_Y + 0.10, leafFront + 0.001, 0.86, 0.20, 0.002, metalFixture, world, false);
+  labelPanel(x, FLOOR_Y + 1.50, leafFront + 0.001, 0.36, 0.12, '従業員専用', { ...STYLE.plate, sub: 'STAFF ONLY' });
+  const handleX = x + 0.36;
+  const handleY = FLOOR_Y + 0.95;
+  const rosette = cyl(handleX, handleY, leafFront + 0.005, 0.028, 0.01, metalFixture, world, 16);
+  rosette.rotation.x = Math.PI / 2;
+  box(handleX, handleY, leafFront + 0.025, 0.016, 0.016, 0.03, metalFixture, world, false);
+  box(handleX - 0.055, handleY, leafFront + 0.044, 0.13, 0.02, 0.016, metalFixture);
+}
+
+function locker({ fixture }) {
+  const x = 0.84;
+  const z = -4.575;
+  fixture('staff-locker', 'back-wall', x, z, 0.43, 0.32);
+  box(x, FLOOR_Y + 0.66, z, 0.43, 1.32, 0.32, fixtureToon(COLOR.locker));
+  const front = z + 0.16;
+  for (const y of [0.72, 1.38]) {
+    box(x, y, front + 0.009, 0.39, 0.60, 0.018, creamFixture, world, false);
+    box(x + 0.136, y, front + 0.026, 0.018, 0.11, 0.016, metalFixture, world, false);
+    for (let i = 0; i < 3; i++) box(x, y + 0.15 + i * 0.039, front + 0.024, 0.24, 0.009, 0.012, metalFixture, world, false);
+  }
+  labelPanel(x, 2.0, SHOP.inner.z0 + 0.006, 0.30, 0.21, '入荷予定', { ...STYLE.notice, sub: '9 / 28' });
+}
+
+function restockingCart({ fixture }) {
+  const x = 1.205;
+  const z = -4.211;   // its deck clears the locker's lower door (front z −4.397) by 4 mm
+  const wheelR = 0.046;
+  const deckY = FLOOR_Y + 0.107;
+  fixture('restocking-cart', 'back-wall', x, z, 0.39, 0.37);
+  for (const dx of [-0.16, 0.16]) {
+    for (const dz of [-0.135, 0.135]) {
+      const wheel = cyl(x + dx, FLOOR_Y + wheelR, z + dz, wheelR, 0.022, dark);
+      wheel.rotation.z = Math.PI / 2;
+    }
+  }
+  box(x, deckY, z, 0.39, 0.026, 0.37, metalFixture);
+  // Handle legs stand on the deck (tube ends at the deck top plus the tube radius).
+  const handleZ = z - 0.155;
+  const legY = deckY + 0.013 + 0.012;
+  tube([[x - 0.17, legY, handleZ], [x - 0.17, deckY + 0.59, handleZ], [x + 0.17, deckY + 0.59, handleZ], [x + 0.17, legY, handleZ]], 0.012, metalFixture);
+  // Two cartons of stock with tape on the top one, and a label on the front.
+  const boxBottom = deckY + 0.013;
+  box(x - 0.02, boxBottom + 0.137, z + 0.011, 0.31, 0.274, 0.29, fixtureToon(COLOR.cartBox));
+  box(x - 0.005, boxBottom + 0.339, z - 0.003, 0.27, 0.13, 0.255, fixtureToon(COLOR.cartBoxTop));
+  box(x - 0.01, boxBottom + 0.4075, z - 0.003, 0.046, 0.007, 0.26, fixtureToon(COLOR.cartTape), world, false);
+  labelPanel(x - 0.02, boxBottom + 0.147, z + 0.157, 0.22, 0.093, '食品', STYLE.tag);
+}
+
+function wallClock() {
+  const x = BACK_DOOR.x;
+  const y = 2.98;
+  const r = 0.15;
+  const z = SHOP.inner.z0 + 0.004 + 0.0175;
+  const dial = cyl(x, y, z, r, 0.035, fixtureToon(COLOR.clockFace), world, 32);
+  dial.rotation.x = Math.PI / 2;
+  // Hands at 9:55, lying on the dial.
+  const handZ = z + 0.0175 + 0.008;
+  rod([x, y, handZ], [x - 0.887 * 0.08, y + 0.462 * 0.08, handZ], 0.008, dark);
+  rod([x, y, handZ], [x - 0.5 * 0.12, y + 0.866 * 0.12, handZ], 0.006, dark);
+}
+
+// Baskets and floor marks ------------------------------------------------------------------------------
+const QUEUE_X = 0.62;
+const QUEUE_Z = Object.freeze([-0.55, -1.15]);
+
+function basketsAndFloorMarks(shelf) {
+  // Nested shopping baskets on a low stand by the door, 0.75 m clear of the counter's impulse shelves.
+  const bx = 2.43;
+  const bz = 0.395;
+  shelf.fixture('basket-stack', 'baskets', bx, bz, 0.46, 0.38);
+  box(bx, FLOOR_Y + 0.027, bz, 0.46, 0.054, 0.38, metalFixture);
+  for (let i = 0; i < 4; i++) shoppingBasket(bx, FLOOR_Y + 0.054 + i * 0.068, bz, 0.36 + i * 0.022, 0.27 + i * 0.018);
+
+  // Queue marks read from the queue (facing the register, +z) with a stop line ahead of each, and the
+  // arrow at the queue tail points to the register (IN-02).
+  for (const z of QUEUE_Z) {
+    groundLabel(QUEUE_X, FLOOR_Y + 0.001, z, 0.39, 0.14, 'お待ちください', STYLE.floor, Math.PI);
+    box(QUEUE_X, FLOOR_Y + 0.0035, z + 0.14, 0.40, 0.007, 0.034, fixtureToon(COLOR.queueTape), world, false);
+  }
+  groundLabel(QUEUE_X, FLOOR_Y + 0.001, -1.75, 0.30, 0.47, '↑\nレジ', STYLE.floor, Math.PI);
+}
+
+// Empty basket with hollow walls and a handle.
+function shoppingBasket(x, y, z, w = 0.41, d = 0.32) {
+  box(x, y + 0.015, z, w, 0.03, d, teal, world, false);
+  for (const xx of [x - w / 2, x + w / 2]) {
+    for (const yy of [y + 0.053, y + 0.111, y + 0.17]) rod([xx, yy, z - d / 2], [xx, yy, z + d / 2], 0.006, teal);
+    for (let zz = z - d / 2; zz < z + d / 2 + 0.005; zz += d / 5) rod([xx, y + 0.02, zz], [xx, y + 0.188, zz], 0.006, teal);
+  }
+  for (const zz of [z - d / 2, z + d / 2]) {
+    for (const yy of [y + 0.053, y + 0.111, y + 0.17]) rod([x - w / 2, yy, zz], [x + w / 2, yy, zz], 0.006, teal);
+    for (let xx = x - w / 2; xx < x + w / 2 + 0.005; xx += w / 6) rod([xx, y + 0.02, zz], [xx, y + 0.188, zz], 0.006, teal);
+  }
+  tube([[x - w / 2, y + 0.188, z], [x - w / 2, y + 0.252, z], [x + w / 2, y + 0.252, z], [x + w / 2, y + 0.188, z]], 0.009, metalFixture);
+}
+
+// Wall lining (G16) --------------------------------------------------------------------------------
+// Bright planes, floor to ceiling, 4 mm in front of the back wall, the left wall and the right pier (to its
+// front end, L.SHOP.rightPierZ1, where the side glazing starts).
+function lining() {
+  const { x0, x1, z0, z1 } = SHOP.inner;
+  const pierZ1 = SHOP.rightPierZ1;
+  const height = DATUM.CEILING_Y - FLOOR_Y;
+  const y = FLOOR_Y + height / 2;
+  const material = toon(PALETTE.lining, GLOW.interior);
+  scope({ layer: LAYERS.BASE }, () => {
+    panel((x0 + x1) / 2 - 0.005, y, z0 + 0.004, x1 - x0 - 0.01, height, material);
+    panel(x0 + 0.004, y, (z0 + z1) / 2 - 0.005, z1 - z0 - 0.01, height, material, Math.PI / 2);
+    panel(x1 - 0.004, y, (z0 + pierZ1) / 2, pierZ1 - z0, height, material, -Math.PI / 2);
+  });
+}
+
+// Slogan frieze ------------------------------------------------------------------------------------
+// One banner over the refrigerators carries both slogans, read from the street through the glass
+// (LABEL_PPM.fascia density); two separate 1.8 m banners would take a canvas each.
+function sloganFrieze() {
+  const text = 'おいしい、毎日。　　　　夜も、あなたのそばに。';
+  labelPanel(-2.20, 3.10, SHOP.inner.z0 + 0.006, 4.80, 0.22, text, { ...STYLE.slogan, ppm: LABEL_PPM.fascia });
+}
+
+// Ceiling fixtures (IN-04) -------------------------------------------------------------------------
+// Twelve surface-mounted fixtures over the aisle centres, flush under the ceiling, in roofGroup so they
+// fade with it, on BASE (the road reflection sees them). The housings are not outlined (they are flush
+// with the ceiling, and an ink set would be one more roof draw).
+function ceilingFixtures(parent) {
+  const ceiling = DATUM.CEILING_Y;
+  scope({ layer: LAYERS.BASE }, () => {
+    for (const z of INTERIOR.fixtureRowsZ) {
+      for (const x of INTERIOR.fixtureX) {
+        box(x, ceiling - 0.0275, z, 1.47, 0.055, 0.245, creamFixture, parent, false);
+        box(x, ceiling - 0.064, z, 1.40, 0.018, 0.187, EMIT.fluorescent, parent, false);
+      }
+    }
+  });
+}
+
+// Entrance -----------------------------------------------------------------------------------------
+// The 24H OPEN sticker on the outside of the glass above the transom of the right fixed bay (blank on
+// the back; above 2.2 m, so LABEL_PPM.high density), and the A-frame on the sidewalk under the canopy
+// (exterior zone; it casts a shadow like any street prop).
+function entrance() {
+  const [bayX] = SHOP.fixedBays[2];
+  labelPanel(bayX, 2.73, SHOP.glazeZ + 0.003, 0.52, 0.17, '24H OPEN', { ...STYLE.sticker, back: 'blank', ppm: LABEL_PPM.high });
+  scope({ zone: 'exterior', layer: LAYERS.BASE, cast: true }, () => aFrame(-2.30, 1.22));
+}
+
+function aFrame(x, z) {
+  const g = new THREE.Group();
+  g.position.set(x, DATUM.WALK_Y, z);
+  world.add(g);
+  for (const side of [-0.19, 0.19]) {
+    rod([side, 0, -0.17], [side, 0.70, 0], 0.017, metal, g);
+    rod([side, 0, 0.17], [side, 0.70, 0], 0.017, metal, g);
+  }
+  box(0, 0.45, 0.032, 0.40, 0.49, 0.025, cream, g);
+  const poster = { ...STYLE.poster, sub: 'KOMOREBI', pad: 0.05 };
+  labelPanel(0, 0.47, 0.0455, 0.33, 0.39, '新発売', poster, 0, g);
+  labelPanel(0, 0.47, 0.0185, 0.33, 0.39, '新発売', poster, Math.PI, g);
+}
