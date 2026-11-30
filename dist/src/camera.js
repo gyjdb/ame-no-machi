@@ -9,6 +9,7 @@
 //     ctx   { camera, renderer, scene, L, reducedMotion (kept current by main.js), frozen,
 //             copy: { presets: { hero, street, window, overhead, back } }   preset names (index.html),
 //             announce(text)   writes the keyboard preset name into the live region,
+//             onSingleTap()    opens or dismisses the touch view chooser after a confirmed single tap,
 //             idle: bool       idle drift allowed (main.js: not under ?t, ?debug, ?idle=0) }
 //     rig   { controls, update(f), onResize(cssWidth, cssHeight), home(opts), flyTo(preset | pose, opts),
 //             setView(position[3], target[3], fov?), getView(), focusAtClient(x, y), presets,
@@ -809,8 +810,10 @@ export function createCameraRig(ctx) {
   // Pointer input: interrupts, double-click (mouse) and double-tap (touch) focus --------------
   const touches = new Map();
   let lastTap = null;
+  let singleTapTimer = 0;
 
   function onPointerDown(e) {
+    clearTimeout(singleTapTimer);
     state.lastPointerType = e.pointerType;
     interrupt();
     if (e.pointerType === 'touch') touches.set(e.pointerId, { x: e.clientX, y: e.clientY, time: e.timeStamp, multi: touches.size > 0 });
@@ -831,13 +834,20 @@ export function createCameraRig(ctx) {
   function onPointerUp(e) {
     const t = touches.get(e.pointerId);
     touches.delete(e.pointerId);
-    if (!t || t.multi || t.moved || e.timeStamp - t.time > TAP.maxMs) return;
+    if (!t || t.multi || t.moved || e.timeStamp - t.time > TAP.maxMs) {
+      lastTap = null;
+      return;
+    }
     if (lastTap && e.timeStamp - lastTap.time <= TAP.doubleMs && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) <= TAP.doublePx) {
       lastTap = null;
       focusAtClient(e.clientX, e.clientY);
       return;
     }
     lastTap = { x: e.clientX, y: e.clientY, time: e.timeStamp };
+    singleTapTimer = setTimeout(() => {
+      lastTap = null;
+      ctx.onSingleTap?.();
+    }, TAP.doubleMs);
   }
 
   function onDoubleClick(e) {
@@ -849,7 +859,11 @@ export function createCameraRig(ctx) {
   canvas.addEventListener('pointerdown', onPointerDown, { capture: true });
   canvas.addEventListener('pointermove', onPointerMove);
   canvas.addEventListener('pointerup', onPointerUp);
-  canvas.addEventListener('pointercancel', (e) => touches.delete(e.pointerId));
+  canvas.addEventListener('pointercancel', (e) => {
+    touches.delete(e.pointerId);
+    clearTimeout(singleTapTimer);
+    lastTap = null;
+  });
   canvas.addEventListener('dblclick', onDoubleClick);
   canvas.addEventListener('wheel', () => {
     interrupt();

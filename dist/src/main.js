@@ -214,7 +214,7 @@ const ATLAS = {
 
 // Boot (PR-02) and the first-visit hint (PR-16).
 const BOOT = { fontTimeoutMs: 3000, readyFrames: 3 };
-const HINT = { key: 'ame:hint:v1', delayMs: 1200, fadeInMs: 400, holdMs: 5000, fadeOutMs: 1200 };
+const HINT = { key: 'ame:hint:v1', touchKey: 'ame:touch-views:v1', delayMs: 1200, fadeInMs: 400, holdMs: 5000, fadeOutMs: 1200 };
 
 // Page state ------------------------------------------------------------------------------
 const html = document.documentElement;
@@ -590,7 +590,7 @@ function reveal() {
   html.classList.add('is-ready');
   window.dispatchEvent(new CustomEvent('ame:ready'));
   rig.startIntro();
-  showHint();
+  showHint(bindViewChooser());
   governor.armedAt = performance.now() + GOVERNOR.settleS * 1000;
   resolveReady(true);
 }
@@ -1246,15 +1246,70 @@ function announce(text) {
   live.textContent = text;
 }
 
-// First-visit hint (PR-16): once per browser, never under ?hint=0, ?t or ?view.
-function showHint() {
+// A single touch offers the two close-up navigation actions. The rig distinguishes it from a double-tap.
+function bindViewChooser() {
+  const chooser = document.getElementById('ame-views');
+  const opener = document.getElementById('ame-open-views');
+  const canvas = renderer.domElement;
+  let dismissTimer;
+  function close() {
+    clearTimeout(dismissTimer);
+    chooser.hidden = true;
+    opener.hidden = false;
+  }
+  function open(focus = false) {
+    if (contextLost) return;
+    clearTimeout(dismissTimer);
+    chooser.hidden = false;
+    if (focus) chooser.querySelector('button').focus();
+    opener.hidden = true;
+    dismissTimer = setTimeout(() => {
+      if (!chooser.contains(document.activeElement)) close();
+    }, 8000);
+  }
+  opener.addEventListener('click', () => open(true));
+  ctx.onSingleTap = () => chooser.hidden ? open() : close();
+  canvas.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      open(true);
+    } else if (e.key === 'Escape') close();
+  });
+  chooser.addEventListener('click', (e) => {
+    const view = e.target.closest('button')?.dataset.view;
+    if (!view) return;
+    close();
+    canvas.focus({ preventScroll: true });
+    rig.flyTo(view);
+    announce(copy.presets[view]);
+  });
+  chooser.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      close();
+      canvas.focus({ preventScroll: true });
+    }
+  });
+  chooser.addEventListener('focusout', (e) => {
+    if (!chooser.contains(e.relatedTarget)) close();
+  });
+  return open;
+}
+
+// First-visit hint (PR-16): never automatically shown under ?hint=0, ?t or ?view.
+function showHint(openViews) {
   const el = document.getElementById('ame-hint');
   if (!el || params.get('hint') === '0' || FREEZE !== null || START_VIEW) return;
+  const touch = matchMedia('(pointer: coarse)').matches;
+  const key = touch ? HINT.touchKey : HINT.key;
   try {
-    if (localStorage.getItem(HINT.key)) return;
-    localStorage.setItem(HINT.key, '1');
+    if (localStorage.getItem(key)) return;
+    localStorage.setItem(key, '1');
   } catch {
     // Storage may be blocked; the hint then shows on every visit, which is harmless.
+  }
+  if (touch) {
+    openViews();
+    return;
   }
   setTimeout(() => el.classList.add('is-shown'), HINT.delayMs);
   setTimeout(() => el.classList.add('is-leaving'), HINT.delayMs + HINT.fadeInMs + HINT.holdMs);

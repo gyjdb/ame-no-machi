@@ -28,7 +28,7 @@
 //   · Randomness: own stream seededRandom(93017) (empty back-row slots, chip-bag heights).
 import * as THREE from 'three';
 import {
-  world, box, cyl, tube, rod, panel, groundPanel, labelPanel, groundLabel, scope, pace, LAYERS, LABEL_PPM, seededRandom,
+  world, mesh, box, cyl, tube, rod, panel, groundPanel, labelPanel, groundLabel, scope, pace, LAYERS, LABEL_PPM, seededRandom,
 } from './kit.js';
 import { toon, toonInstanced, GLOW, PALETTE, EMIT, white, metal, dark, teal, cream, glass } from './materials.js';
 import { L } from './layout.js';
@@ -55,13 +55,12 @@ const COLOR = Object.freeze({
   receipt: '#ece5cc',
   coinTray: '#9baea2',
   warmerShelf: '#867759',
-  odenBroth: '#775030',
+  odenBroth: '#50321e',
   odenRim: '#bab8a4',
   urnGauge: '#7dada6',
   clockFace: '#ede5c5',
   queueTape: '#b8a276',
   magazineStrip: '#e2dec4',
-  friedFood: ['#a96f3a', '#b58143', '#946039'],
 });
 
 // Label styles (text colour on background) and the physical label sizes of IN-09 --------------------
@@ -103,11 +102,12 @@ export async function buildInterior(ctx, { roofGroup } = {}) {
     () => counter(shelf),
     () => backOfHouse(shelf),
     () => basketsAndFloorMarks(shelf),
-    lining,
+    () => lining(shelf.shade),
     sloganFrieze,
     () => ceilingFixtures(roofGroup ?? world),
     entrance,
     () => shelf.flush(),
+    () => shelf.shade.finish(),
   ];
   for (const section of sections) {
     inside(section);
@@ -123,6 +123,58 @@ export async function buildInterior(ctx, { roofGroup } = {}) {
 // Fixture surface in a colour of its own (GLOW.interior, §2.3).
 function fixtureToon(color) {
   return toon(color, GLOW.interior);
+}
+
+// Bake short-range occlusion at junctions. The underlying tile, its grout, and the cabinet's
+// lighting still show through the smooth falloff.
+function createContactShade() {
+  const positions = [], colours = [], indices = [];
+  function ribbon(a, b, offsetA, strength, offsetB = offsetA) {
+    const first = positions.length / 3;
+    for (const [t, opacity] of [[0, strength], [0.35, strength * 0.38], [1, 0]]) {
+      for (let axis = 0; axis < 3; axis++) positions.push(a[axis] + t * offsetA[axis]);
+      for (let axis = 0; axis < 3; axis++) positions.push(b[axis] + t * offsetB[axis]);
+      colours.push(1, 1, 1, opacity, 1, 1, 1, opacity);
+    }
+    for (const i of [first, first + 2]) indices.push(i, i + 2, i + 1, i + 1, i + 2, i + 3);
+  }
+  const signs = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+  function rim(x, z, w, d, y, spread, drop, strength, bounds) {
+    const edge = signs.map(([sx, sz]) => [x + sx * w / 2, y, z + sz * d / 2]);
+    const fade = signs.map(([sx, sz], i) => {
+      const [px, , pz] = edge[i];
+      const dx = sx * spread, dz = sz * spread;
+      if (!bounds) return [dx, -drop, dz];
+      return [
+        THREE.MathUtils.clamp(px + dx, bounds.x0, bounds.x1) - px, -drop,
+        THREE.MathUtils.clamp(pz + dz, bounds.z0, bounds.z1) - pz,
+      ];
+    });
+    for (let i = 0; i < 4; i++) {
+      const next = (i + 1) % 4;
+      ribbon(edge[i], edge[next], fade[i], strength, fade[next]);
+    }
+  }
+  function footprint(x, z, w, d, surfaceY, spread, strength) {
+    // Window-side stands meet the sill; their contact shade must end before the glass.
+    rim(x, z, w, d, surfaceY + 0.0005, spread, 0, strength, surfaceY === FLOOR_Y ? SHOP.inner : null);
+  }
+  function finish() {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colours, 4));
+    geometry.setIndex(indices);
+    const material = new THREE.MeshBasicMaterial({
+      color: '#352e29', vertexColors: true, transparent: true, opacity: 0.40,
+      side: THREE.DoubleSide, forceSinglePass: true, depthWrite: false,
+      polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+    });
+    const shade = mesh(geometry, material, 0, 0, 0);
+    shade.name = 'fixture-contact-shade';
+    shade.userData.noMerge = true; // Already one draw; retain four-component vertex colours.
+    shade.receiveShadow = false;
+  }
+  return { ribbon, rim, footprint, finish };
 }
 
 // The shared cream and metal as fixture surfaces (GLOW.interior, §2.3: gondolas, counters, the bag
@@ -243,10 +295,12 @@ function createShelfKit() {
   const fixtures = [];
   const primitives = productPrimitives();
   const queued = new Map();
+  const shade = createContactShade();
 
   // Records a fixture footprint: centre (x, z), size w × d, and the run it belongs to.
-  function fixture(name, run, x, z, w, d) {
+  function fixture(name, run, x, z, w, d, solidBase = true) {
     fixtures.push({ name, run, x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2 });
+    if (solidBase) shade.footprint(x, z, w, d, FLOOR_Y, 0.075, 0.76);
   }
 
   // Queues one product primitive standing at (x, bottom, z), sized w × height × d, turned by angle.
@@ -361,7 +415,7 @@ function createShelfKit() {
     queued.clear();
   }
 
-  return { rand, fixtures, fixture, part, product, priceTag, sign, flush };
+  return { rand, fixtures, fixture, part, product, priceTag, sign, flush, shade };
 }
 
 // Unit product primitives standing on y = 0, with the IN-10 segment counts. `plate` is a quad facing +z
@@ -436,6 +490,8 @@ function refrigerator(shelf, { x, kind, title }) {
   const pitch = (w - 0.16) / cols;
   for (let row = 0; row < FRIDGE.shelves; row++) {
     const y = FRIDGE.shelf0 + row * FRIDGE.shelfPitch;
+    const backFace = z - 0.254;
+    shelf.shade.ribbon([x - 0.75, y - 0.028, backFace], [x + 0.75, y - 0.028, backFace], [0, -0.16, 0], 0.82);
     box(x, y - 0.014, z + 0.015, w - 0.09, 0.027, d - 0.11, white, world, false);
     box(x, y - 0.014, z + 0.275, w - 0.09, 0.053, 0.025, creamFixture, world, false);
     for (let col = 0; col < cols; col++) {
@@ -511,6 +567,10 @@ function gondola(shelf, { name, tiers, sections }, z) {
     box(x, y - 0.015, z, w, 0.030, d, white, world, false);
     for (const side of [-1, 1]) {
       box(x, y - 0.015, z + side * LIP.z, w, 0.046, 0.018, creamFixture, world, false);
+      const backFace = z + side * 0.0155;
+      const edge = w / 2 - 0.044;
+      shelf.shade.ribbon([x - edge, y + 0.0005, backFace], [x + edge, y + 0.0005, backFace], [0, 0, side * 0.18], 0.67);
+      if (row > 0) shelf.shade.ribbon([x - edge, y - 0.030, backFace], [x + edge, y - 0.030, backFace], [0, -0.13, 0], 0.83);
       const facing = side < 0 ? Math.PI : 0;
       for (let col = 0; col < GONDOLA_COLS; col++) {
         const kind = sections[sectionOf(col)];
@@ -652,6 +712,8 @@ function endcaps(shelf) {
     box(x - w / 2 + 0.015, 0.9635, z, 0.03, 0.933, d, creamFixture, world, false);
     for (const y of tiers) {
       box(x, y - 0.014, z, w, 0.028, d, white, world, false);
+      const backFace = x - w / 2 + 0.0305;
+      shelf.shade.ribbon([backFace, y + 0.0005, z - d / 2], [backFace, y + 0.0005, z + d / 2], [0.16, 0, 0], 0.71);
       for (let col = 0; col < 2; col++) {
         for (let k = 0; k < 4; k++) {
           product(kind, x - 0.08 + col * 0.15, y, z - 0.17 + k * 0.115, PRODUCT[(col + k) % PRODUCT.length], Math.PI / 2);
@@ -705,19 +767,24 @@ const BENCH_Y = 1.443;
 function counter(shelf) {
   const { fixture } = shelf;
   // The front's footprint includes the impulse shelves on its customer face (to z −.545).
-  fixture('counter-front', 'counter', 1.92, -0.9275, 1.45, 0.765);
+  fixture('counter-front', 'counter', 1.92, -0.9275, 1.45, 0.765, false);
   fixture('counter-return', 'counter', 1.385, -1.99, 0.38, 1.35);
   fixture('appliance-bench', 'counter', 2.55, -2.095, 0.39, 1.43);
   const body = fixtureToon(COLOR.counter);
   const worktop = fixtureToon(COLOR.counterTop);
+  // The impulse racks extend beyond the front plinth. Follow the body where it meets the floor.
+  shelf.shade.footprint(1.92, -0.965, 1.45, 0.69, FLOOR_Y, 0.075, 0.8);
+  shelf.shade.rim(1.92, -0.965, 1.451, 0.691, 1.393, 0, 0.065, 0.90);
+  shelf.shade.rim(1.385, -1.99, 0.381, 1.351, 1.393, 0, 0.065, 0.90);
   box(1.92, 0.891, -0.965, 1.45, 1.004, 0.69, body);
   box(1.92, 1.428, -0.965, 1.49, 0.070, 0.73, worktop);
   box(1.385, 0.891, -1.99, 0.38, 1.004, 1.35, body);
   box(1.385, 1.428, -1.99, 0.42, 0.070, 1.39, worktop);
   register(shelf);
   impulseShelves(shelf);
-  hotFoodWarmer(shelf);
+  hotFoodWarmer();
   odenWell(shelf);
+  shelf.shade.footprint(1.385, -1.865, 0.304, 0.472, WORKTOP_Y, 0.035, 0.85);
   applianceBench();
   counterCard();
 }
@@ -766,30 +833,66 @@ function impulseShelves({ product }) {
 }
 
 // Fried-food warmer: frame, two shelves of food, front glass, the warm strip (EMIT.warmer), its sign.
-function hotFoodWarmer({ part, sign }) {
+function hotFoodWarmer() {
   box(2.28, WORKTOP_Y + 0.03, -0.963, 0.49, 0.06, 0.48, creamFixture);
   for (const x of [2.05, 2.51]) {
     for (const z of [-1.187, -0.739]) box(x, 1.75, z, 0.015, 0.455, 0.015, metalFixture, world, false);
   }
   const roofTop = 1.9985;
-  box(2.28, roofTop - 0.0205, -0.963, 0.51, 0.041, 0.50, creamFixture);
+  // A glazed top keeps the tray visible from the side window. The deeper rear rail houses the lamp.
+  const lidFrame = fixtureToon('#a3ada6');
+  box(2.28, roofTop - 0.022, -1.177, 0.51, 0.044, 0.072, lidFrame, world, false);
+  box(2.28, roofTop - 0.028, -0.728, 0.51, 0.056, 0.030, creamFixture, world, false);
+  for (const x of [2.034, 2.526]) {
+    box(x, roofTop - 0.011, -0.942, 0.018, 0.022, 0.398, lidFrame, world, false);
+  }
+  glassLid(2.28, roofTop - 0.009, -0.942, 0.474, 0.398);
   glassPanel(2.28, 1.75, -0.73, 0.462, 0.416);
   for (const y of [1.532, 1.736]) {
     box(2.28, y - 0.01, -0.963, 0.445, 0.018, 0.408, fixtureToon(COLOR.warmerShelf), world, false);
+    box(2.28, y, -0.963, 0.423, 0.002, 0.386, fixtureToon('#d8c39b'), world, false);
   }
-  // Oval croquettes on the lower tray, a few craggy pieces of karaage above.
+  // Breaded potato croquettes have a broad, gently domed face and a compact, rounded edge.
+  const patty = new THREE.LatheGeometry([[0, 0], [0.74, 0], [0.96, 0.006], [1, 0.015],
+    [0.93, 0.026], [0.71, 0.033], [0.38, 0.036], [0, 0.037]].map(([r, h]) => new THREE.Vector2(r, h)), 16);
+  const flake = new THREE.CircleGeometry(1, 5).rotateX(-Math.PI / 2);
   const croquettes = [[2.15, -1.08, 0.12], [2.29, -1.08, -0.15], [2.43, -1.06, 0.1],
     [2.18, -0.96, -0.24], [2.34, -0.84, 0.18]];
-  for (const [x, z, angle] of croquettes) {
-    part('sphere', x, 1.531, z, 0.115, 0.047, 0.075, COLOR.friedFood[1], angle);
+  for (const [i, [x, z, angle]] of croquettes.entries()) {
+    const crust = mesh(patty, fixtureToon('#c48b49'), x, 1.533, z);
+    crust.rotation.y = angle;
+    crust.scale.set(0.057, 1, 0.038);
+    for (const [dx, dz, height] of [[0.16, -0.12, 0.037], [-0.31, 0.17, 0.0366], [0.44, 0.09, 0.0359]]) {
+      const crumb = mesh(flake, fixtureToon(dx < 0 ? '#9b693b' : '#dda75b'), dx, height, dz, crust);
+      crumb.rotation.y = angle + i * 0.65 + dx;
+      crumb.scale.set(0.088, 1, 0.047);
+    }
   }
-  const karaage = [[2.15, -1.06], [2.32, -1.09], [2.42, -0.98], [2.27, -0.85]];
-  for (const [x, z] of karaage) {
-    part('sphere', x, 1.735, z, 0.083, 0.066, 0.075, COLOR.friedFood[0]);
-    part('sphere', x + 0.024, 1.749, z + 0.012, 0.054, 0.056, 0.046, COLOR.friedFood[2]);
+  // Irregular folds in each piece of karaage share one continuous, lightly crinkled crust.
+  const karaage = [[2.15, -1.06, 0.4], [2.32, -1.09, 1.8], [2.42, -0.98, 2.6], [2.27, -0.85, 4.3]];
+  for (const [x, z, phase] of karaage) {
+    const crust = new THREE.SphereGeometry(1, 18, 10);
+    const pos = crust.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const px = pos.getX(i), py = pos.getY(i), pz = pos.getZ(i);
+      const fold = 1 + 0.20 * Math.sin(5 * px + phase) * Math.cos(4 * pz - py)
+        + 0.12 * Math.sin(7 * py + phase) * Math.sin(5 * pz + px);
+      pos.setXYZ(i, 0.053 * px * fold + py * 0.006, Math.max(0, (py * fold + 0.68) * 0.034), 0.043 * pz * fold);
+    }
+    crust.computeVertexNormals();
+    const piece = mesh(crust, fixtureToon(phase < 2 ? '#c28b49' : '#bb8242'), x, 1.737, z);
+    piece.rotation.y = phase;
+    // Anchor crisp flakes on sampled points of the warped surface.
+    for (const [row, column, angle] of [[3, 3, -0.52], [2, 10, 0.45], [4, 15, 0.20]]) {
+      const i = row * 19 + column;
+      const ridge = mesh(new THREE.SphereGeometry(1, 8, 5), fixtureToon('#d7a15d'),
+        pos.getX(i) * 0.95, pos.getY(i) - 0.003, pos.getZ(i) * 0.95, piece);
+      ridge.scale.set(0.011, 0.006, 0.006);
+      ridge.rotation.y = angle;
+    }
   }
-  box(2.28, 1.948, -0.98, 0.413, 0.017, 0.038, EMIT.warmer, world, false);
-  sign(2.28, roofTop + SIGN_H / 2, -0.99, 0.52, 'あつあつ', 'double');
+  box(2.28, roofTop - 0.048, -1.177, 0.413, 0.008, 0.038, EMIT.warmer, world, false);
+  labelPanel(2.28, roofTop - 0.028, -0.7125, 0.23, 0.044, 'あつあつ', STYLE.tag);
 }
 
 // The little counter card uses the skewer silhouettes seen in the well: konnyaku, egg, and tofu.
@@ -822,30 +925,105 @@ function paintOdenCard(ctx, w, h) {
   ctx.fillText('おでん', 185, 62);
 }
 
+// These small cooked pieces join the static interior batch. Profiles are in metres from the pivot.
+function odenLathe(profile, color, parent, y = 0, z = 0) {
+  const geometry = new THREE.LatheGeometry(profile.map(([r, h]) => new THREE.Vector2(r, h)), 18);
+  return mesh(geometry, fixtureToon(color), 0, y, z, parent);
+}
+
+function odenIngredients(x, broth, z, part) {
+  function place(dx, lift, dz) {
+    const group = new THREE.Group();
+    group.position.set(x + dx, broth + lift, z + dz);
+    world.add(group);
+    return group;
+  }
+
+  // Soy egg cut lengthwise, with a yolk on the sloping, oval cut face.
+  const egg = place(-0.071, 0.017, 0.149);
+  egg.rotation.set(0.14, -0.24, -0.22);
+  odenLathe([[0, -0.032], [0.020, -0.029], [0.032, -0.018], [0.036, -0.005],
+    [0.036, 0], [0.033, 0.002], [0, 0.002]], '#ecdec0', egg).scale.z = 1.28;
+  odenLathe([[0, 0], [0.018, 0], [0.020, 0.001], [0.017, 0.004], [0.009, 0.005], [0, 0.005]],
+    '#d58b32', egg, 0.002, 0.007).scale.z = 1.08;
+
+  // Konnyaku is a grey, speckled wedge lying flat in its compartment.
+  const wedge = place(0.070, -0.007, 0.147);
+  wedge.rotation.y = -0.20;
+  const shape = new THREE.Shape();
+  shape.moveTo(-0.041, -0.040);
+  shape.lineTo(0.042, -0.026);
+  shape.lineTo(-0.021, 0.045);
+  shape.closePath();
+  const triangle = new THREE.ExtrudeGeometry(shape, { depth: 0.030, bevelEnabled: true,
+    bevelSegments: 1, bevelSize: 0.003, bevelThickness: 0.003 }).rotateX(-Math.PI / 2);
+  mesh(triangle, fixtureToon('#878078'), 0, 0, 0, wedge);
+  for (const [dx, dz, r] of [[-0.021, 0.009, 0.0026], [-0.019, -0.021, 0.0020], [0.004, 0.014, 0.0028],
+    [0.023, 0.022, 0.0020], [-0.009, -0.005, 0.0016], [-0.028, 0.026, 0.0018]]) {
+    mesh(new THREE.CircleGeometry(r, 5).rotateX(-Math.PI / 2),
+      fixtureToon('#5e574f'), dx, 0.0333, dz, wedge).scale.z = 0.65;
+  }
+
+  // A chamfered daikon wheel with the two intersecting cuts used to let broth soak in.
+  const daikon = place(-0.070, -0.008, 0);
+  daikon.rotation.y = 0.23;
+  odenLathe([[0, 0], [0.037, 0], [0.046, 0.006], [0.046, 0.033], [0.040, 0.039], [0, 0.039]],
+    '#dcc595', daikon);
+  const score = fixtureToon('#ad905e');
+  for (const sign of [-1, 1]) {
+    rod([-0.024, 0.0388, sign * 0.024], [0.024, 0.0388, -sign * 0.024], 0.00115, score, daikon);
+  }
+
+  // Chikuwa leans against the divider, showing its grilled skin and the open cut end.
+  const chikuwa = place(0.068, 0.012, 0);
+  chikuwa.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0.62, 0.63, 0.47).normalize());
+  odenLathe([[0.019, -0.042], [0.032, -0.042], [0.034, -0.037], [0.031, -0.026],
+    [0.035, -0.014], [0.033, -0.003], [0.034, 0.011], [0.031, 0.026], [0.032, 0.035]],
+    '#bd7941', chikuwa);
+  odenLathe([[0.032, 0.035], [0.032, 0.040], [0.030, 0.043], [0.014, 0.043], [0.012, 0.039]],
+    '#ecd49e', chikuwa);
+  odenLathe([[0.012, 0.039], [0.013, 0.026], [0.015, -0.039], [0.019, -0.042]], '#85603c', chikuwa);
+
+  // Fish balls and a kombu roll tied with kanpyo fill the last two wells.
+  for (const [dz, scale] of [[-0.178, 1], [-0.120, 0.92]]) {
+    const ball = place(-0.070, 0.008, dz);
+    mesh(new THREE.SphereGeometry(0.029 * scale, 14, 8), fixtureToon('#bb9771'), 0, 0, 0, ball);
+  }
+  const kombu = place(0.068, 0.013, -0.150);
+  kombu.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0.36, 0.22, 0.91).normalize());
+  kombu.scale.x = 0.86;
+  odenLathe([[0, -0.043], [0.026, -0.043], [0.034, -0.039], [0.035, -0.014], [0.031, 0],
+    [0.035, 0.019], [0.034, 0.038], [0.029, 0.043], [0, 0.043]], '#364839', kombu);
+  odenLathe([[0.032, -0.007], [0.034, -0.006], [0.034, 0.006], [0.032, 0.007]], '#b6935f', kombu);
+  odenLathe([[0.021, 0.0433], [0.017, 0.0433]], '#677253', kombu);
+
+  // Small surface bubbles sit halfway in the stock; the rising steam starts above them.
+  for (const [dx, dz, diameter] of [[-0.023, 0.113, 0.009], [-0.014, 0.120, 0.005],
+    [0.106, -0.042, 0.008], [0.097, -0.046, 0.004], [0.016, -0.183, 0.006]]) {
+    part('sphere', x + dx, broth - diameter * 0.33, z + dz, diameter, diameter * 0.65, diameter, '#b89155');
+  }
+}
+
 // Divided oden well on the return with a side label, a counter card and a cup of chopsticks.
 function odenWell({ part }) {
   const x = 1.385;
   const z = -1.865;
   const wellTop = WORKTOP_Y + 0.086;
-  const broth = wellTop + 0.004;
+  const broth = wellTop - 0.006;
   const rim = fixtureToon(COLOR.odenRim);
-  box(x, WORKTOP_Y + 0.043, z, 0.304, 0.086, 0.472, metalFixture);
-  box(x, wellTop + 0.002, z, 0.282, 0.004, 0.450, fixtureToon(COLOR.odenBroth), world, false);
-  for (const dx of [-0.144, 0, 0.144]) {
-    box(x + dx, wellTop + 0.008, z, 0.009, 0.016, 0.454, rim, world, false);
+  box(x, WORKTOP_Y + 0.032, z, 0.304, 0.064, 0.472, metalFixture);
+  box(x, broth - 0.002, z, 0.283, 0.004, 0.451, fixtureToon(COLOR.odenBroth), world, false);
+  for (const sign of [-1, 1]) {
+    box(x + sign * 0.146, wellTop - 0.008, z, 0.012, 0.028, 0.472, metalFixture, world, false);
+    box(x, wellTop - 0.008, z + sign * 0.230, 0.280, 0.028, 0.012, metalFixture, world, false);
+    rod([x + sign * 0.146, wellTop + 0.006, z - 0.230], [x + sign * 0.146, wellTop + 0.006, z + 0.230], 0.0036, rim);
+    rod([x - 0.146, wellTop + 0.006, z + sign * 0.230], [x + 0.146, wellTop + 0.006, z + sign * 0.230], 0.0036, rim);
   }
-  for (const dz of [-0.228, -0.075, 0.075, 0.228]) {
-    box(x, wellTop + 0.008, z + dz, 0.296, 0.016, 0.009, rim, world, false);
+  box(x, broth + 0.001, z, 0.0035, 0.014, 0.448, rim, world, false);
+  for (const dz of [-0.075, 0.075]) {
+    box(x, broth + 0.001, z + dz, 0.280, 0.014, 0.0035, rim, world, false);
   }
-  part('sphere', x - 0.070, broth, z + 0.147, 0.072, 0.041, 0.091, '#f3dab0', -0.3);
-  part('triangle', x + 0.068, broth, z + 0.147, 0.086, 0.058, 0.058, '#696459', -0.2);
-  part('cylinder', x - 0.070, broth, z, 0.091, 0.025, 0.091, '#e2bd78');
-  part('box', x + 0.068, broth, z, 0.084, 0.04, 0.091, '#ba793e', 0.13);
-  for (const dz of [-0.179, -0.121]) {
-    part('sphere', x - 0.071, broth, z + dz, 0.055, 0.036, 0.055, '#ba8d61');
-  }
-  part('box', x + 0.066, broth, z - 0.15, 0.066, 0.033, 0.085, '#47523f', -0.12);
-  part('box', x + 0.066, broth + 0.030, z - 0.15, 0.070, 0.008, 0.018, '#b99965', -0.12);
+  odenIngredients(x, broth, z, part);
   labelPanel(1.385 - 0.153, WORKTOP_Y + 0.043, -1.865, 0.38, 0.07, 'おでん', STYLE.tag, -Math.PI / 2);
 
   // Clip the card behind the rim and angle it toward the glazed corner.
@@ -880,6 +1058,10 @@ function applianceBench() {
   // Microwave: dark door window, handle and three buttons on its face (x 2.375).
   const face = 2.375;
   box(2.54, top + 0.16, -1.591, 0.33, 0.32, 0.415, white);
+  // A short bank of exhaust slots on the enamel cover, away from the customer-facing controls.
+  for (let i = 0; i < 6; i++) {
+    groundPanel(2.51, top + 0.3206, -1.515 + i * 0.015, 0.077, 0.005, fixtureToon('#95988c'));
+  }
   box(face - 0.0015, top + 0.165, -1.61, 0.003, 0.19, 0.29, dark, world, false);
   box(face - 0.014, top + 0.164, -1.765, 0.028, 0.20, 0.018, metalFixture, world, false);
   for (let i = 0; i < 3; i++) {
@@ -945,7 +1127,7 @@ function restockingCart({ fixture }) {
   const z = -4.211;   // its deck clears the locker's lower door (front z −4.397) by 4 mm
   const wheelR = 0.046;
   const deckY = FLOOR_Y + 0.107;
-  fixture('restocking-cart', 'back-wall', x, z, 0.39, 0.37);
+  fixture('restocking-cart', 'back-wall', x, z, 0.39, 0.37, false);
   for (const dx of [-0.16, 0.16]) {
     for (const dz of [-0.135, 0.135]) {
       const wheel = cyl(x + dx, FLOOR_Y + wheelR, z + dz, wheelR, 0.022, dark);
@@ -1016,9 +1198,13 @@ function shoppingBasket(x, y, z, w = 0.41, d = 0.32) {
 // Wall lining (G16) --------------------------------------------------------------------------------
 // Bright planes, floor to ceiling, 4 mm in front of the back wall, the left wall and the right pier (to its
 // front end, L.SHOP.rightPierZ1, where the side glazing starts).
-function lining() {
+function lining(shade) {
   const { x0, x1, z0, z1 } = SHOP.inner;
   const pierZ1 = SHOP.rightPierZ1;
+  const floor = FLOOR_Y + 0.0005;
+  shade.ribbon([x0, floor, z0], [x1, floor, z0], [0, 0, 0.13], 0.68);
+  shade.ribbon([x0, floor, z0], [x0, floor, z1], [0.13, 0, 0], 0.68);
+  shade.ribbon([x1, floor, z0], [x1, floor, pierZ1], [-0.13, 0, 0], 0.68);
   const height = DATUM.CEILING_Y - FLOOR_Y;
   const y = FLOOR_Y + height / 2;
   const material = toon(PALETTE.lining, GLOW.interior);
