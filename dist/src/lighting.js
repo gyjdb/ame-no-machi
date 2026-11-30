@@ -99,14 +99,10 @@ export function createBackdrop() {
 // Light rig (§2.2) -------------------------------------------------------------------------
 // Colours and intensities; positions come from L.LIGHTS. The interior spots point straight down at
 // the floor, so they cannot reach the ceiling, the slab or the rooftop units (C4).
-// Tuned against §2.10 on the integrated build (spec start values in brackets):
-//   interior spots 4.4 / 4.8 / 5.0 (5.5 / 4.4 / 5.0), penumbra .3 (.5). WP-look ran 4.4 / 6.5 / 7.5
-//     while the open sky's fill still reached indoors; INT-4 replaced that fill with the warm interior
-//     bounce (materials.INTERIOR_BOUNCE), which now lights the walls and product fronts, so the counter
-//     and rear spots came down until no shelf top crosses the bloom threshold where the three cones
-//     overlap (the middle gondola's top and endcaps reached 1.55–1.9 HDR; now ≤ 1.36). The front spot
-//     stays at 4.4: through the glass it also lights the pavement (sidewalk probe), the handrail outside
-//     the fixed panes, the bus-stop timetable and the floor seen in the hero (p99 L* ≥ 87).
+// The broad front spot carries the window light onto the pavement. The narrower amber cone centres
+// on the oden well and feathers across the fried-food case; the cool white rear spot picks out the
+// fridges. The room's baked-in fill (materials.INTERIOR_BOUNCE) keeps the aisles legible between them.
+// Exterior lamps tuned against §2.10 on the integrated build (spec start values in brackets):
 //   canopy spot 5.0 (18): 18 bloomed the door handles and glass bars under the canopy; WP-look's 6.5
 //     still lit the bus-stop timetable's top to 1.45 HDR (non-emitter bloom), 5.0 holds it at 1.35 and
 //     lets the doorway's window spill (effects.js SPILL, back at §2.8's .26) read on the entrance.
@@ -123,10 +119,9 @@ const LED_POOL = L.LED_LAMP.pool;
 const RIG = Object.freeze({
   sky: { color: '#c2cbe0', ground: '#4c4a5e', intensity: 2.2 },
   moon: { color: '#c8d4ee', intensity: 1.5, distance: 20 },
-  interiorFront: { color: '#ffe9d0', intensity: 4.4, distance: 5.5, decay: 0.7 },
-  interiorCounter: { color: '#ffead2', intensity: 4.8, distance: 5.0, decay: 0.7 },
-  interiorRear: { color: '#ffead2', intensity: 5.0, distance: 4.6, decay: 0.7 },
-  interiorSpot: { angle: 1.45, penumbra: 0.3 },
+  interiorFront: { color: '#ffe9d0', intensity: 4.4, distance: 5.5, decay: 0.7, angle: 1.45, penumbra: 0.3 },
+  interiorCounter: { color: '#ffd4a7', intensity: 5.0, distance: 4.4, decay: 0.7, angle: 1.00, penumbra: 0.55 },
+  interiorRear: { color: '#e4f2ff', intensity: 4.3, distance: 4.6, decay: 0.7, angle: 1.16, penumbra: 0.50 },
   canopy: { color: '#d2f5e8', intensity: 5.0, distance: 7, decay: 2, angle: 1.0, penumbra: 1.0 },
   vending: { color: '#a6efdf', intensity: 2.0, distance: 3.2, decay: 2 },
   led: {
@@ -188,8 +183,8 @@ function pointLight(spec, p, parent) {
 }
 
 // Spot light at p aimed at target, in `parent` (the target joins the scene graph so it updates).
-function spotLight(spec, p, target, angle, penumbra, parent) {
-  const light = new THREE.SpotLight(spec.color, spec.intensity, spec.distance, angle, penumbra, spec.decay);
+function spotLight(spec, p, target, parent) {
+  const light = new THREE.SpotLight(spec.color, spec.intensity, spec.distance, spec.angle, spec.penumbra, spec.decay);
   light.position.copy(v3(p));
   light.target.position.copy(v3(target));
   parent.add(light);
@@ -216,18 +211,17 @@ export function buildLights({ scene, world, quality }) {
   fitMoonShadow(moon);
 
   // L3–L5 interior spots, straight down onto the floor.
-  const { angle, penumbra } = RIG.interiorSpot;
-  const interiorFront = spotLight(RIG.interiorFront, LIGHTS.interiorFront, below(LIGHTS.interiorFront, DATUM.FLOOR_Y), angle, penumbra, world);
-  const interiorCounter = spotLight(RIG.interiorCounter, LIGHTS.interiorCounter, below(LIGHTS.interiorCounter, DATUM.FLOOR_Y), angle, penumbra, world);
-  const interiorRear = spotLight(RIG.interiorRear, LIGHTS.interiorRear, below(LIGHTS.interiorRear, DATUM.FLOOR_Y), angle, penumbra, world);
+  const interiorFront = spotLight(RIG.interiorFront, LIGHTS.interiorFront, below(LIGHTS.interiorFront, DATUM.FLOOR_Y), world);
+  const interiorCounter = spotLight(RIG.interiorCounter, LIGHTS.interiorCounter, below(LIGHTS.interiorCounter, DATUM.FLOOR_Y), world);
+  const interiorRear = spotLight(RIG.interiorRear, LIGHTS.interiorRear, below(LIGHTS.interiorRear, DATUM.FLOOR_Y), world);
 
   // L6 canopy spill: a soft mint cone under the canopy, onto the entrance paving.
-  const canopy = spotLight(RIG.canopy, LIGHTS.canopy, LIGHTS.canopyTarget, RIG.canopy.angle, RIG.canopy.penumbra, world);
+  const canopy = spotLight(RIG.canopy, LIGHTS.canopy, LIGHTS.canopyTarget, world);
 
   // L7 vending spill; L8 sodium LED head over the crossing and L9 back-door lamp (cut-off cones, see RIG).
   const vending = pointLight(RIG.vending, LIGHTS.vending, world);
-  const led = spotLight(RIG.led, LIGHTS.led, RIG.led.target, RIG.led.angle, RIG.led.penumbra, world);
-  const backDoor = spotLight(RIG.backDoor, LIGHTS.backDoor, below(LIGHTS.backDoor, DATUM.WALK_Y), RIG.backDoor.angle, RIG.backDoor.penumbra, world);
+  const led = spotLight(RIG.led, LIGHTS.led, RIG.led.target, world);
+  const backDoor = spotLight(RIG.backDoor, LIGHTS.backDoor, below(LIGHTS.backDoor, DATUM.WALK_Y), world);
 
   return {
     lights: { sky, moon, interiorFront, interiorCounter, interiorRear, canopy, vending, led, backDoor },

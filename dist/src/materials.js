@@ -242,7 +242,7 @@ export const softInkInterior = inkMaterial('softInkInterior');
 // Role → [hex, gain]; the material colour is hex × gain in linear HDR. HDR luminance in brackets.
 export const EMIT_ROLES = Object.freeze({
   fluorescent: ['#fff0cf', 3.0],   // (2.64) ceiling fixtures
-  fridgeStrip: ['#b6f4e8', 2.2],   // (1.77) fridge header and side strips
+  fridgeStrip: ['#d3ebe8', 2.1],   // (1.65) cool-white shelf and cabinet-edge lights
   signBox: ['#cfeedd', 2.0],       // (1.59) fascia light box, front and right: brand mint (G10)
   canopyStrip: ['#e4f7ee', 3.0],   // (≈2.7) strip under the canopy; matches the canopy spot
   lampHead: ['#ffd9a0', 3.2],      // (2.35) street LED lens, back-door lens

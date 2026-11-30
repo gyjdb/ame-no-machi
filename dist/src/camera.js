@@ -1,5 +1,5 @@
 // camera.js — the camera rig of 雨の街: perspective camera, OrbitControls, framing per aspect, the
-// five presets and the flights between them, focus on double-click / double-tap, pan limits and
+// six presets and the flights between them, focus on double-click / double-tap, pan limits and
 // collision, keyboard access, the roof cut-away signal, the intro settle and the idle drift.
 // Owner: WP-product (FINAL_SPEC §4.5 PR-06..PR-12, PR-16, PR-19; contract §5 C-10).
 //
@@ -7,8 +7,10 @@
 //   createCamera() → PerspectiveCamera (near/far are set every frame by the rig)
 //   createCameraRig(ctx) → rig
 //     ctx   { camera, renderer, scene, L, reducedMotion (kept current by main.js), frozen,
-//             copy: { presets: { hero, street, window, overhead, back } }   preset names (index.html),
+//             copy: { presets: { hero, street, window, overhead, back, aisle } }   preset names (index.html),
 //             announce(text)   writes the keyboard preset name into the live region,
+//             interiorFixtures   built floor footprints for the customer-view collision,
+//             onSingleTap()    opens or dismisses the touch view chooser after a confirmed single tap,
 //             idle: bool       idle drift allowed (main.js: not under ?t, ?debug, ?idle=0) }
 //     rig   { controls, update(f), onResize(cssWidth, cssHeight), home(opts), flyTo(preset | pose, opts),
 //             setView(position[3], target[3], fov?), getView(), focusAtClient(x, y), presets,
@@ -24,7 +26,7 @@
 //                shell and pole tops, so no pole or plinth corner is cut by the frame edge). The fitted
 //                target is then slid along the line of sight into L.CAMERA.TARGET_BOUNDS, which leaves
 //                the picture unchanged and makes the home pose one the limits can hold.
-//   Presets      1/0/Home hero · 2 street · 3 window · 4 overhead · 5 back. Flights interpolate in orbit
+//   Presets      1/0/Home hero · 2 street · 3 window · 4 overhead · 5 back · 6 aisle. Flights interpolate in orbit
 //                space with easeInOutCubic (long sweeps arc outwards); any input cancels a flight where
 //                it is (no snap). Reduced motion replaces a flight with a 160 ms opacity-dip cut.
 //   Focus        double-click / double-tap raycasts layers BASE + DETAIL and flies to the hit; a miss
@@ -43,6 +45,7 @@
 //                controls.update(), so the user's distance comes back once the obstacle is passed; a
 //                dolly starts from the drawn distance, so zooming has no dead zone at a face.
 //   Near plane   clamp(.03 · d, .03, .4), kept under .7 × the distance to the nearest collider.
+//                The high-angle floor-plan view sections the front fascia above the doorway.
 //   Free mode    setView() drops every limit, the collision and the damping until the next input.
 //   Cut-away     f.cutaway = max(smoothstep(46°, 62°, elevation), 1 when the camera is over the roof),
 //                smoothed with τ .12 s on f.realDt; it snaps when f.frozen and in free mode.
@@ -96,17 +99,25 @@ const FRAMING = {
   target: [0, 1.9, 0],           // starting orbit target, re-centred sideways by the fit
 };
 
-// Presets (PR-08). The poses are composed for a 16:9 frame; tall frames widen the field of view and
-// pull the camera back along its line of sight so the subject keeps its width (PRESET_TALL).
+// Presets (PR-08). The poses are composed for 16:9. Most tall frames widen and pull back;
+// the window close-up stays at the glass to keep the appliances out of the sightline.
 const PRESETS = Object.freeze({
   hero: Object.freeze({ home: true }),
-  street: Object.freeze({ position: [2.4, 1.75, 12.6], target: [-0.6, 1.45, 0.2], fov: 40 }),
-  window: Object.freeze({ position: [-1.9, 1.85, 2.75], target: [-2.2, 1.1, -1.7], fov: 44 }),
-  overhead: Object.freeze({ position: [1.2, 17.5, 5.4], target: [-1.0, 1.0, -1.9], fov: 36 }),
+  street: Object.freeze({ position: [-3.30, 1.65, 9.05], target: [-0.52, 1.70, 0.85], fov: 40 }),
+  window: Object.freeze({ position: [3.20, 2.38, -1.02], target: [1.48, 1.60, -1.90], fov: 37 }),
+  aisle: Object.freeze({ position: [0.53, 1.93, -0.45], target: [-2.16, 1.54, -3.31], fov: 56 }),
+  overhead: Object.freeze({ fov: 34 }),
   back: Object.freeze({ position: [-6.5, 4.2, -13.5], target: [0.4, 1.6, -5.2], fov: 36 }),
 });
-const PRESET_KEYS = { 1: 'hero', 0: 'hero', Home: 'hero', 2: 'street', 3: 'window', 4: 'overhead', 5: 'back' };
+const PRESET_KEYS = { 1: 'hero', 0: 'hero', Home: 'hero', 2: 'street', 3: 'window', 4: 'overhead', 5: 'back', 6: 'aisle' };
 const PRESET_TALL = { aspect: [0.45, 1.1], referenceAspect: 16 / 9, extraFov: 8, maxPullBack: 1.8 };
+// Keep the poster, doorway and umbrella rack together as a phone turns upright.
+const STREET_TALL = { verticalFov: 54, minHorizontalFov: 42 };
+const AISLE = {
+  clearance: 0.15, eyeY: [1.52, 2.95],
+  minDistance: 0.55, maxDistance: 5.2,
+  portraitTarget: [-1.67, 1.62, -3.76], portraitFov: 60,
+};
 
 // Flights: T = clamp(base + perRadian·|Δθ| + perLogRadius·|ln(r1/r0)| + perMetre·|Δtarget|, min, max).
 // Long sweeps (a third of a turn and more) arc outwards and upwards mid-flight, so the camera passes
@@ -233,6 +244,10 @@ export function createCameraRig(ctx) {
   // colliders). Between frames camera.position holds the drawn position.
   const desired = camera.position.clone();
   const drawn = camera.position.clone();
+  let resizePreset = null;
+  let inAisle = false;
+  let planSection = false;
+  let cutTimer = 0;
 
   // OrbitControls also calls update() from its own pointer, wheel and touch handlers, between frames,
   // when camera.position holds the drawn (collision-resolved) position. Every update therefore starts
@@ -257,6 +272,20 @@ export function createCameraRig(ctx) {
   const targetMax = new THREE.Vector3(bounds.x[1], bounds.y[1], bounds.z[1]);
   const targetBox = { min: targetMin, max: targetMax };
   const shopInterior = L.CAMERA.SHOP_INTERIOR;
+  const aisleEye = new THREE.Vector3();
+  const aisleStep = new THREE.Vector3();
+  const aisleObstacles = [];
+  let aisleEyeValid = false;
+  // Customers can use the three cross aisles as well as the approach to the till;
+  // the continuing line of the service counter and the cold cases bounds the staff area.
+  const inside = L.SHOP.inner;
+  const aisleMin = new THREE.Vector3(inside.x0 + AISLE.clearance, AISLE.eyeY[0], inside.z0 + AISLE.clearance);
+  const aisleMax = new THREE.Vector3(inside.x1 - AISLE.clearance, AISLE.eyeY[1], inside.z1 - AISLE.clearance);
+  const floorPlan = corners({
+    x: shopInterior.x,
+    y: [L.DATUM.FLOOR_Y, L.DATUM.DOOR_HEAD],
+    z: [L.SHOP.inner.z0, L.SHOP.threshold.z1],
+  });
   const fullBoxes = L.CAMERA.FRAMING.FULL.boxes.flatMap(corners);
   const fullPoints = L.CAMERA.FRAMING.FULL.points.map((p) => new THREE.Vector3(...p));
   const subjectBoxes = L.CAMERA.FRAMING.SUBJECT.boxes.flatMap(corners);
@@ -396,13 +425,17 @@ export function createCameraRig(ctx) {
     return { target: target.clone().addScaledVector(dir, s), distance: distance - s };
   }
 
-  function computeHome(width, height) {
-    const spec = framingFor(width, height);
-    const fitted = fit(framingSets[spec.set], spec, width / height);
+  function framedPose(points, spec, aspect) {
+    const fitted = fit(points, spec, aspect);
     const { target, distance } = slideIntoBounds(fitted.target, fitted.dir, fitted.distance);
     const position = fitted.target.clone().addScaledVector(fitted.dir, fitted.distance);
     const pose = poseFromView(position.toArray(), target.toArray(), spec.vfov);
     return { ...pose, position, framing: spec.set, fitDistance: fitted.distance, slide: fitted.distance - distance };
+  }
+
+  function computeHome(width, height) {
+    const spec = framingFor(width, height);
+    return framedPose(framingSets[spec.set], spec, width / height);
   }
 
   // Presets (PR-08) ---------------------------------------------------------------------------
@@ -410,15 +443,31 @@ export function createCameraRig(ctx) {
     const preset = PRESETS[name];
     if (!preset) throw new Error('camera: unknown preset ' + name);
     if (preset.home) return { ...state.home, target: state.home.target.clone() };
+    if (name === 'overhead') {
+      // Turn the long dimension of the floor along the phone screen; keep the entrance in view.
+      const azimuth = 90 * (1 - smooth(0.73, 1.04, state.aspect));
+      return framedPose(floorPlan, { azimuth, elevation: 76, vfov: preset.fov, margin: 0.055 }, state.aspect);
+    }
     const pose = poseFromView(preset.position, preset.target, preset.fov);
     if (state.aspect >= PRESET_TALL.aspect[1]) return pose;
     // Tall frame: a wider field of view, then pull back until the 16:9 width is covered again.
     const k = smooth(PRESET_TALL.aspect[0], PRESET_TALL.aspect[1], state.aspect);
+    if (name === 'aisle') {
+      const target = new THREE.Vector3(...AISLE.portraitTarget).lerp(pose.target, k);
+      return poseFromView(preset.position, target.toArray(), lerp(AISLE.portraitFov, preset.fov, k));
+    }
+    if (name === 'street') {
+      pose.fov = lerp(STREET_TALL.verticalFov, preset.fov, k);
+      const halfWidth = state.aspect * Math.tan(pose.fov * DEG / 2);
+      pose.radius *= Math.max(1, Math.tan(STREET_TALL.minHorizontalFov * DEG / 2) / halfWidth);
+      return pose;
+    }
     const fov = preset.fov + PRESET_TALL.extraFov * (1 - k);
+    pose.fov = fov;
+    if (name === 'window') return pose;
     const wanted = Math.tan(preset.fov * DEG / 2) * PRESET_TALL.referenceAspect;
     const have = Math.tan(fov * DEG / 2) * state.aspect;
     const pull = clamp(wanted / have, 1, PRESET_TALL.maxPullBack);
-    pose.fov = fov;
     pose.radius *= lerp(pull, 1, k);
     return pose;
   }
@@ -462,6 +511,13 @@ export function createCameraRig(ctx) {
 
   // Any user input: stops a flight, the intro or the drift where they are, and leaves free mode.
   function interrupt() {
+    if (cutTimer) {
+      clearTimeout(cutTimer);
+      cutTimer = 0;
+      canvas.style.transition = '';
+      canvas.style.opacity = '';
+    }
+    resizePreset = null;
     state.motion = null;
     state.drift = null;
     state.idleTime = 0;
@@ -476,20 +532,39 @@ export function createCameraRig(ctx) {
   }
 
   // Reduced motion: an opacity dip instead of a flight; the camera never shows an in-between pose.
-  let cutTimer = 0;
-  function cutTo(pose, home) {
-    clearTimeout(cutTimer);
+  function setAisle(active) {
+    inAisle = active;
+    aisleEyeValid = false;
+    if (active && !aisleObstacles.length) {
+      for (const f of ctx.interiorFixtures ?? []) {
+        const margin = AISLE.clearance;
+        aisleObstacles.push({
+          min: new THREE.Vector3(f.x0 - margin, -Infinity, f.z0 - margin),
+          max: new THREE.Vector3(f.x1 + margin, Infinity, f.z1 + margin),
+        });
+        if (f.name === 'counter-return') aisleMax.x = f.x0 - margin;
+        if (f.name === 'refrigerator-drink') aisleMin.z = f.z1 + margin;
+      }
+    }
+    controls.minDistance = active ? AISLE.minDistance : ORBIT.minDistance;
+    controls.maxDistance = active ? AISLE.maxDistance : ORBIT.maxDistanceFactor * state.home.radius;
+    state.contact = null;
+  }
+
+  function cutTo(pose, home, aisle) {
     zeroMomentum();
     canvas.style.transition = `opacity ${CUT.fadeMs}ms linear`;
     canvas.style.opacity = '0';
     cutTimer = setTimeout(() => {
-      applyPose(pose);
+      setAisle(aisle);
+      applyPose(resizePreset ? presetPose(resizePreset) : home ? presetPose('hero') : pose);
       snapArm();
       state.pristine = home;
       state.snapCutaway = true;
       canvas.style.opacity = '';
       cutTimer = setTimeout(() => {
         canvas.style.transition = '';
+        cutTimer = 0;
       }, CUT.fadeMs + 20);
     }, CUT.fadeMs);
   }
@@ -499,17 +574,22 @@ export function createCameraRig(ctx) {
     const name = typeof dest === 'string' ? dest : null;
     const pose = name ? presetPose(name) : dest.position ? poseFromView(dest.position, dest.target, dest.fov ?? camera.fov) : dest;
     const home = name ? !!PRESETS[name].home : !!opts.home;
+    const aisle = name === 'aisle' || (!name && !!opts.inAisle);
     interrupt();
+    planSection = name === 'overhead';
+    if (name === 'window' || name === 'street' || name === 'aisle' || name === 'overhead') resizePreset = name;
     if (!home) state.pristine = false;
-    if (ctx.reducedMotion || opts.instant) {
+    // Cross the shell with a cut so no flight passes through walls, glazing or shelves.
+    if (ctx.reducedMotion || opts.instant || name === 'aisle' || aisle !== inAisle) {
       if (opts.instant) {
         zeroMomentum();
+        setAisle(aisle);
         applyPose(pose);
         snapArm();
         state.pristine = home;
         state.snapCutaway = true;
       } else {
-        cutTo(pose, home);
+        cutTo(pose, home, aisle);
       }
       return pose;
     }
@@ -529,7 +609,9 @@ export function createCameraRig(ctx) {
   // Debug / harness view (PR-06): exact pose, free mode until the next input, snapped signals.
   function setView(position, target, fov) {
     interrupt();
+    planSection = false;
     zeroMomentum();
+    setAisle(false);
     enterFree();
     controls.target.set(...target);
     camera.position.set(...position);
@@ -618,11 +700,11 @@ export function createCameraRig(ctx) {
     const radius = d0 <= FOCUS.closeDistance ? d0 : clamp(FOCUS.factor * d0, FOCUS.minDistance, FOCUS.maxDistance);
     const elevation = clamp(Math.PI / 2 - now.phi, FOCUS.elevation[0] * DEG, FOCUS.elevation[1] * DEG);
     let theta = now.theta;
-    if (insideBox(shopInterior, hit.x, hit.y, hit.z) && state.cutaway < FOCUS.shopCutaway) {
+    if (!inAisle && insideBox(shopInterior, hit.x, hit.y, hit.z) && state.cutaway < FOCUS.shopCutaway) {
       theta = clamp(theta, FOCUS.shopAzimuth[0] * DEG, FOCUS.shopAzimuth[1] * DEG);
     }
     const target = hit.clone().clamp(targetMin, targetMax);
-    flyTo({ target, radius, theta, phi: Math.PI / 2 - elevation, fov: camera.fov });
+    flyTo({ target, radius, theta, phi: Math.PI / 2 - elevation, fov: camera.fov }, { inAisle });
     return hit;
   }
 
@@ -726,7 +808,7 @@ export function createCameraRig(ctx) {
     const t = controls.target;
     const s = scratch.spherical.setFromVector3(scratch.offset.subVectors(camera.position, t));
     const inspecting = insideBox(shopInterior, t.x, t.y, t.z) && s.radius < SHOP_AZIMUTH.maxDistance;
-    if (state.free || state.motion || !inspecting) {
+    if (inAisle || state.free || state.motion || !inspecting || (planSection && s.phi < Math.PI / 2 - CUTAWAY.elevation[1])) {
       controls.minAzimuthAngle = -Infinity;
       controls.maxAzimuthAngle = Infinity;
       return;
@@ -751,7 +833,17 @@ export function createCameraRig(ctx) {
   function updateClipPlanes() {
     const d = camera.position.distanceTo(controls.target);
     const wanted = Math.min(CLIP.nearPerMetre * d, CLIP.clearance * colliderClearance());
-    const near = clamp(wanted, CLIP.nearMin, CLIP.nearMax);
+    let near = clamp(wanted, CLIP.nearMin, CLIP.nearMax);
+    if (planSection) {
+      // At plan angles, section the fascia above the doors so the actual threshold is visible.
+      // As the camera tilts down the section gives way smoothly to the ordinary exterior view.
+      const ray = scratch.offset.copy(camera.position).sub(controls.target).normalize();
+      const blend = smooth(0.90, 0.965, ray.y);
+      const cut = (camera.position.x - (inside.x0 + inside.x1) / 2) * ray.x
+        + (camera.position.y - L.DATUM.DOOR_HEAD - 0.18) * ray.y
+        + (camera.position.z - (inside.z0 + inside.z1) / 2) * ray.z;
+      near = lerp(near, Math.max(near, cut), blend);
+    }
     if (camera.near !== near || camera.far !== CLIP.far) {
       camera.near = near;
       camera.far = CLIP.far;
@@ -805,8 +897,10 @@ export function createCameraRig(ctx) {
   // Pointer input: interrupts, double-click (mouse) and double-tap (touch) focus --------------
   const touches = new Map();
   let lastTap = null;
+  let singleTapTimer = 0;
 
   function onPointerDown(e) {
+    clearTimeout(singleTapTimer);
     state.lastPointerType = e.pointerType;
     interrupt();
     if (e.pointerType === 'touch') touches.set(e.pointerId, { x: e.clientX, y: e.clientY, time: e.timeStamp, multi: touches.size > 0 });
@@ -827,13 +921,20 @@ export function createCameraRig(ctx) {
   function onPointerUp(e) {
     const t = touches.get(e.pointerId);
     touches.delete(e.pointerId);
-    if (!t || t.multi || t.moved || e.timeStamp - t.time > TAP.maxMs) return;
+    if (!t || t.multi || t.moved || e.timeStamp - t.time > TAP.maxMs) {
+      lastTap = null;
+      return;
+    }
     if (lastTap && e.timeStamp - lastTap.time <= TAP.doubleMs && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) <= TAP.doublePx) {
       lastTap = null;
       focusAtClient(e.clientX, e.clientY);
       return;
     }
     lastTap = { x: e.clientX, y: e.clientY, time: e.timeStamp };
+    singleTapTimer = setTimeout(() => {
+      lastTap = null;
+      ctx.onSingleTap?.();
+    }, TAP.doubleMs);
   }
 
   function onDoubleClick(e) {
@@ -845,7 +946,11 @@ export function createCameraRig(ctx) {
   canvas.addEventListener('pointerdown', onPointerDown, { capture: true });
   canvas.addEventListener('pointermove', onPointerMove);
   canvas.addEventListener('pointerup', onPointerUp);
-  canvas.addEventListener('pointercancel', (e) => touches.delete(e.pointerId));
+  canvas.addEventListener('pointercancel', (e) => {
+    touches.delete(e.pointerId);
+    clearTimeout(singleTapTimer);
+    lastTap = null;
+  });
   canvas.addEventListener('dblclick', onDoubleClick);
   canvas.addEventListener('wheel', () => {
     interrupt();
@@ -879,7 +984,7 @@ export function createCameraRig(ctx) {
 
   // Idle drift (PR-19): a slow ±16° pendulum after 40 s without input, faded in over 6 s.
   function updateDrift(f) {
-    const allowed = ctx.idle && !ctx.reducedMotion && !f.frozen && !state.free && !state.motion;
+    const allowed = ctx.idle && !ctx.reducedMotion && !f.frozen && !inAisle && !state.free && !state.motion;
     if (!allowed) {
       state.drift = null;
       return;
@@ -905,10 +1010,18 @@ export function createCameraRig(ctx) {
     camera.aspect = state.aspect;
     camera.updateProjectionMatrix();
     state.home = computeHome(width, height);
-    const maxDistance = ORBIT.maxDistanceFactor * state.home.radius;
+    const maxDistance = inAisle ? AISLE.maxDistance : ORBIT.maxDistanceFactor * state.home.radius;
     if (state.free) savedLimits.maxDistance = maxDistance;
     else controls.maxDistance = maxDistance;
-    if (state.motion?.home) state.motion.to = presetPose('hero');
+    if (cutTimer && canvas.style.opacity === '0') return; // the pending cut uses the resized preset
+    if (resizePreset) {
+      const pose = presetPose(resizePreset);
+      if (state.motion) state.motion.to = pose;
+      else {
+        applyPose(pose);
+        snapArm();
+      }
+    } else if (state.motion?.home) state.motion.to = presetPose('hero');
     else if (state.pristine && !state.motion && !state.free) {
       applyPose(state.home);
       snapArm();
@@ -916,6 +1029,40 @@ export function createCameraRig(ctx) {
   }
 
   // Frame update (C-10) ---------------------------------------------------------------------------
+  // Sweep the eye across the fixture footprints. First stop at the nearest face,
+  // then use the remaining movement along it; a second face can stop that slide.
+  function moveInAisle() {
+    camera.position.clamp(aisleMin, aisleMax);
+    if (!aisleEyeValid) {
+      aisleEye.copy(camera.position);
+      aisleEyeValid = true;
+    }
+    aisleStep.subVectors(camera.position, aisleEye);
+    aisleEye.y = camera.position.y;
+    aisleStep.y = 0;
+    for (let slide = 0; slide < 2 && aisleStep.lengthSq() > 1e-12; slide++) {
+      let t = 1;
+      let face = null;
+      for (const box of aisleObstacles) {
+        const { min, max } = box;
+        if ((!aisleStep.x && (aisleEye.x <= min.x || aisleEye.x >= max.x)) ||
+            (!aisleStep.z && (aisleEye.z <= min.z || aisleEye.z >= max.z))) continue;
+        const hit = rayBox(aisleEye, aisleStep, box);
+        if (!hit || hit[0] < -1e-8 || hit[0] >= t || hit[1] <= Math.max(0, hit[0]) + 1e-8) continue;
+        t = Math.max(0, hit[0]);
+        const x = aisleEye.x + aisleStep.x * t;
+        face = Math.abs(x - min.x) < 1e-7 || Math.abs(x - max.x) < 1e-7 ? 'x' : 'z';
+      }
+      aisleEye.addScaledVector(aisleStep, t);
+      if (!face) break;
+      aisleStep.multiplyScalar(1 - t);
+      aisleStep[face] = 0;
+    }
+    camera.position.copy(aisleEye);
+    controls.target.add(scratch.offset.subVectors(camera.position, desired));
+    desired.copy(camera.position);
+  }
+
   function update(f) {
     controls.dampingFactor = 1 - Math.pow(1 - ORBIT.damping, Math.max(f.realDt, 1 / 240) * 60);
     camera.position.copy(desired);
@@ -939,9 +1086,12 @@ export function createCameraRig(ctx) {
     }
     updateAzimuthLimits();
     controls.update();
-    if (!state.free) clampTarget();
+    // The indoor eye has its own boundaries. Its aim can extend past the shop wall.
+    if (!state.free && !inAisle) clampTarget();
     desired.copy(camera.position);
-    if (state.free) {
+    if (inAisle) {
+      moveInAisle();
+    } else if (state.free) {
       state.contact = null;
       snapArm();
     } else {

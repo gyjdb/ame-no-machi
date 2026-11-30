@@ -29,14 +29,12 @@
 // LAYERS AND ORDER. Every effect object is on layer FX (kit.LAYERS.FX) except the reflector, which is
 // the road surface (BASE); the reflector camera sees BASE only, so nothing here is mirrored.
 // Transparent draw order (renderOrder): reflector 1 → puddles 2 (glass 2 in shop.js) → glow (pools,
-// spill, halo), ripples 3 → drips/streaks/glints, steam 4 → rain 5, so the wet film never veils the rain.
+// spill, halo), ripples 3 → drips, pane droplets, gutter glints and steam 4 → rain 5.
 // Additive surfaces (glow, ripples) do not depend on their order among themselves.
 //
 // Built last (after every model) because it consumes the shared RNG after them: puddles, rain,
-// ripples, drips and streaks, in that order. Ripple placement now rejects pavement spots whose rings
-// would leave the pavement (and any whose rings would leave the plinth), so it draws a few more
-// numbers and the drips and streaks after it are reshuffled (all of them are effects); the new
-// right-canopy drips take their own seededRandom stream.
+// ripples and front-canopy drips, in that order. The side-canopy drips and the droplets on the
+// fixed glass each have their own seeded stream.
 import * as THREE from 'three';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
@@ -135,8 +133,9 @@ export function buildEffects({ scene, renderer, quality }, { steam, doors } = {}
   const rain = buildRain(scene, quality);
   const ripples = buildRipples(scene);
   const lines = buildWaterLines();
+  const wetGlass = buildWetGlass();
   const steamPuffs = buildSteam(steam);
-  const parts = [reflections, glow, rain, ripples, lines, steamPuffs];
+  const parts = [reflections, glow, rain, ripples, lines, wetGlass, steamPuffs];
   return {
     reflector: reflections.reflector,
     rain: rain.rain,
@@ -352,6 +351,7 @@ const POOLS = Object.freeze([
 // pavers' is .078 / .194 = .40; INT-4 lets the wet mat catch a little more, .50).
 const SPILL = Object.freeze({
   color: '#f6e7d0',
+  openDoorColor: '#ffdaa5',
   opacity: 0.26,             // §2.8 (WP-look .22; INT-4 back to .26 with the canopy spot at 5.0: sidewalk probe .30)
   y: L.DATUM.WALK_FX_Y - 0.001,   // 1 mm under the light pools
   doorwayLift: 0.007,
@@ -472,12 +472,12 @@ function glowFragment() {
   float band(float v, float a, float b, float s) { return smoothstep(a - s, a + s, v) * (1. - smoothstep(b - s, b + s, v)); }
   float bar(float v, float c, float hw, float s) { return smoothstep(hw, hw + s, abs(v - c)); }
   // Window spill at world point w in front of the front (or side) glazing.
-  float spill(vec3 w, bool front) {
+  float spill(vec3 w, bool front, out float gap) {
     float u = front ? w.x : w.z;
     float d = front ? w.z - ${glslFloat(glazeZ)} : w.x - ${glslFloat(glazeX)};
     float s = .02 + .06 * max(d, 0.);
     float m;
-    float gap = 0.;
+    gap = 0.;
     float rail = band(d, ${glslFloat(SPILL.rail.d0)}, ${glslFloat(SPILL.rail.d1)}, s);
     if (front) {
       m = ${frontWindows};
@@ -502,11 +502,15 @@ function glowFragment() {
   }
   void main() {
     float a;
+    vec3 tint = vColor;
     if (vKind < .5) {
       vec2 p = vUv * 2. - 1.;
       a = exp(-dot(p, p) * 3.9) * (1. - smoothstep(.6, 1., length(p)));
     } else if (vKind < 2.5) {
-      a = spill(vW, vKind < 1.5);
+      float gap;
+      a = spill(vW, vKind < 1.5, gap);
+      // The leaves reveal a warmer strip across the threshold as they part.
+      tint = mix(tint, ${vec3(new THREE.Color(SPILL.openDoorColor).toArray())} * 1.25, gap);
     } else if (vKind < 3.5) {
       float r = length(vUv * 2. - 1.);
       a = r < .2 ? mix(.85, .3, r * 5.) : mix(.3, 0., min((r - .2) * 1.25, 1.));
@@ -515,7 +519,7 @@ function glowFragment() {
       float f = 1. - smoothstep(${glslFloat(SIGNAL_GLOW.fade[0])}, ${glslFloat(SIGNAL_GLOW.fade[1])}, r);
       a = smoothstep(${glslFloat(SIGNAL_GLOW.ring[0])}, ${glslFloat(SIGNAL_GLOW.ring[1])}, r) * f * f;
     }
-    gl_FragColor = vec4(vColor, a * vOpacity);
+    gl_FragColor = vec4(tint, a * vOpacity);
   }
 `;
 }
@@ -884,11 +888,9 @@ function buildRipples(scene) {
   };
 }
 
-// Water lines (LK-08): canopy drips, window streaks and gutter glints in one LineSegments -------------
-// Per-vertex RGBA (colour and opacity), so the three looks stay as they were in one draw.
+// Water lines (LK-08): canopy drips and gutter glints share one LineSegments draw.
 //   Drips fall from the canopy lips: the front line at z dripFrontZ (x −4.87…3.33, every .33; shared
 //   RNG), the right line at x dripRightX (z −3.5….6, every .36; own stream).
-//   Streaks run down the fixed glazing (42 front, 28 side; shared RNG), between y .65 and 2.50.
 //   Glints follow the gutters (L.MASKS.gutters) towards the grates at WATER_Y + .003, evenly spaced: a
 //   gutter gets round(length / spacing) of them (front 2.05 m → 10, side 1.42 m → 11), so none wraps
 //   onto another and the density stays as designed.
@@ -896,25 +898,12 @@ const WATER_LINES = Object.freeze({
   drip: { color: '#c6ded7', opacity: 0.40, length: 0.065, fall: 3.06 },
   dripFront: { x0: -4.87, x1: 3.33, step: 0.33 },
   dripRight: { z0: -3.5, z1: 0.6, step: 0.36, seed: 41017 },
-  streak: { color: '#d7ece5', opacity: 0.19, front: 42, side: 28, y0: 0.65, y1: 2.50, frontOffset: 0.025, sideOffset: 0.02 },
   glint: { color: '#9ab6bd', opacity: 0.23, length: 0.048, speeds: [0.31, 0.23], spacing: [0.208, 0.131], wobble: [0.009, 0.008] },
 });
 
-// Maps u ∈ [0, 1) onto a union of intervals [[a, b], …], proportionally to their lengths.
-function pickInIntervals(intervals, u) {
-  const total = intervals.reduce((sum, [a, b]) => sum + (b - a), 0);
-  let rest = u * total;
-  for (const [a, b] of intervals) {
-    if (rest <= b - a) return a + rest;
-    rest -= b - a;
-  }
-  const [, last] = intervals[intervals.length - 1];
-  return last;
-}
-
 function buildWaterLines() {
   const W = WATER_LINES;
-  const { CANOPY, SHOP, MASKS, DATUM } = L;
+  const { CANOPY, MASKS, DATUM } = L;
 
   // Drips: front line (shared RNG, as before), then the right-canopy line (own stream).
   const drips = [];
@@ -926,23 +915,6 @@ function buildWaterLines() {
     drips.push({ x: CANOPY.dripRightX, z, s: dripRandom(), speed: 0.60 + 0.5 * dripRandom() });
   }
 
-  // Streaks on the fixed bays only (the doors move); property order is RNG order.
-  const frontBays = SHOP.fixedBays.map(([x, w]) => [x - w / 2, x + w / 2]);
-  const sideBays = SHOP.sideBays.map(([z, d]) => [z - d / 2, z + d / 2]);
-  const streaks = [];
-  for (let i = 0; i < W.streak.front + W.streak.side; i++) {
-    const side = i >= W.streak.front;
-    streaks.push({
-      side,
-      u: pickInIntervals(side ? sideBays : frontBays, rand()),
-      phase: rand(),
-      speed: range(0.027, 0.075),
-      length: range(0.045, 0.16),
-    });
-  }
-  const streakFrontZ = SHOP.glazeZ + W.streak.frontOffset;
-  const streakSideX = SHOP.glazeX + W.streak.sideOffset;
-
   // Gutter glints along each gutter, flowing from `from` to `to`, `length / count` apart.
   const gutters = MASKS.gutters.map((g, k) => {
     const length = Math.hypot(g.to[0] - g.from[0], g.to[1] - g.from[1]);
@@ -952,7 +924,7 @@ function buildWaterLines() {
   const glintCount = gutters.reduce((n, g) => n + g.count, 0);
   const glintY = DATUM.WATER_Y + 0.003;
 
-  const segments = drips.length + streaks.length + glintCount;
+  const segments = drips.length + glintCount;
   const positions = new Float32Array(segments * 6);
   const colors = new Float32Array(segments * 8);
   const color = new THREE.Color();
@@ -961,8 +933,7 @@ function buildWaterLines() {
     for (let v = first * 2; v < (first + count) * 2; v++) colors.set([color.r, color.g, color.b, opacity], v * 4);
   };
   paint(0, drips.length, W.drip.color, W.drip.opacity);
-  paint(drips.length, streaks.length, W.streak.color, W.streak.opacity);
-  paint(drips.length + streaks.length, glintCount, W.glint.color, W.glint.opacity);
+  paint(drips.length, glintCount, W.glint.color, W.glint.opacity);
 
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
@@ -982,13 +953,6 @@ function buildWaterLines() {
         positions.set([d.x, y, d.z, d.x, y - W.drip.length, d.z], k * 6);
         k++;
       }
-      for (const s of streaks) {
-        const travel = W.streak.y1 - W.streak.y0 - s.length;
-        const y = W.streak.y1 - ((t * s.speed + s.phase) % 1) * travel;
-        if (s.side) positions.set([streakSideX, y, s.u, streakSideX, y - s.length, s.u + 0.007], k * 6);
-        else positions.set([s.u, y, streakFrontZ, s.u + 0.007, y - s.length, streakFrontZ], k * 6);
-        k++;
-      }
       for (const g of gutters) {
         const dx = (g.to[0] - g.from[0]) / g.length;
         const dz = (g.to[1] - g.from[1]) / g.length;
@@ -1006,28 +970,125 @@ function buildWaterLines() {
   };
 }
 
-// Steam ------------------------------------------------------------------------------------------
-// Almost imperceptible steam above the warm oden counter.
-const STEAM = Object.freeze({ count: 18, color: '#efe4c5', size: 0.055, opacity: 0.11 });
-
-function buildSteam(anchor) {
+// Rain held by the putty and transoms of the fixed shop windows. One small quad per bead bounds
+// its entire run: only a few move, and the glass between them costs no fragments.
+function buildWetGlass() {
+  const random = seededRandom(76513);
+  const positions = [], coords = [], drops = [], indices = [];
+  function pane(centre, width, side) {
+    const count = Math.ceil(width * 16);
+    for (let i = 0; i < count; i++) {
+      const edge = i % 4 !== 0;
+      const u = centre + (edge
+        ? (i % 2 ? 1 : -1) * (width / 2 - 0.025 - 0.15 * random() ** 2)
+        : (random() - 0.5) * (width - 0.08));
+      const y = edge ? 1.28 + random() * 1.20 : 2.49 - 0.22 * random() ** 2;
+      const radius = 0.0035 + 0.0055 * random();
+      const travel = i === 1 || i === count - 2 ? 0.08 + random() * 0.19 : 0;
+      const phase = random();
+      const first = positions.length / 3;
+      for (const down of [-2, travel / radius + 2]) {
+        for (const across of [-1.6, 1.6]) {
+          const s = u + across * radius;
+          const h = y - down * radius;
+          if (side) positions.push(L.SHOP.glazeX + 0.002, h, s);
+          else positions.push(s, h, L.SHOP.glazeZ + 0.002);
+          coords.push(across, down);
+          drops.push(travel / radius, phase);
+        }
+      }
+      indices.push(first, first + 2, first + 1, first + 2, first + 3, first + 1);
+    }
+  }
+  for (const [x, w] of L.SHOP.fixedBays) pane(x, w, false);
+  for (const [z, d] of L.SHOP.sideBays) pane(z, d, true);
   const geometry = new THREE.BufferGeometry();
-  const positions = new Float32Array(STEAM.count * 3);
-  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  const material = new THREE.PointsMaterial({ color: STEAM.color, size: STEAM.size, transparent: true, opacity: STEAM.opacity, depthWrite: false });
-  const steam = fx(markDynamic(new THREE.Points(geometry, material)), ORDER.steam);
-  steam.frustumCulled = false;
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(coords, 2));
+  geometry.setAttribute('drop', new THREE.Float32BufferAttribute(drops, 2));
+  geometry.setIndex(indices);
+  const material = new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 } },
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true,
+    vertexShader: /* glsl */ `
+      attribute vec2 drop;
+      varying vec2 vDrop, vLocal;
+      varying float vFocus;
+      void main() {
+        vDrop = drop; vLocal = uv;
+        vec4 p = modelViewMatrix * vec4(position, 1.);
+        vFocus = smoothstep(.22, .85, -p.z);
+        gl_Position = projectionMatrix * p;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      varying vec2 vDrop, vLocal;
+      varying float vFocus;
+      void main() {
+        float cycle = fract(vDrop.y + uTime * (.065 + .035 * vDrop.y));
+        float head = vDrop.x * smoothstep(.20, .82, cycle);
+        float spine = .22 * sin(vLocal.y * .26 + vDrop.y * 20.);
+        vec2 q = vec2(vLocal.x - spine, (vLocal.y - head) * .78);
+        float radius = length(q);
+        float aa = clamp(fwidth(radius), .08, .85);
+        float bead = 1. - smoothstep(.90 - aa, .90 + aa, radius);
+        float glint = 1. - smoothstep(.20, .68 + aa, length(q - vec2(-.30, -.36)));
+        float trail = (1. - smoothstep(.05, .34 + aa, abs(q.x))) *
+                      smoothstep(0., 1., vLocal.y) * smoothstep(0., 1., head - vLocal.y);
+        float fade = vDrop.x > 0. ? smoothstep(0., .10, cycle) * (1. - smoothstep(.83, 1., cycle)) : 1.;
+        float alpha = (.61 * bead + .19 * trail * (1. - bead)) * fade * vFocus;
+        vec3 tint = mix(vec3(.075, .12, .13), vec3(1., .94, .78), glint + .35 * trail * (1. - bead));
+        gl_FragColor = vec4(tint, alpha);
+      }`,
+  });
+  const glass = fx(markDynamic(new THREE.Mesh(geometry, material)), ORDER.lines);
+  glass.name = 'fixed-pane-rain';
+  world.add(glass);
+  return { update({ t, reducedMotion }) { material.uniforms.uTime.value = reducedMotion ? 0 : t; } };
+}
+
+// Steam ------------------------------------------------------------------------------------------
+// Two wisps share one upright camera-facing quad. Keep height in world space as the camera orbits.
+function buildSteam(anchor) {
+  const geometry = new THREE.PlaneGeometry(0.29, 0.37).translate(0, 0.185, 0);
+  const material = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: { uTime: { value: 0 } },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        vec4 p = modelViewMatrix * vec4(0., position.y, 0., 1.);
+        p.x += position.x;
+        gl_Position = projectionMatrix * p;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      varying vec2 vUv;
+      uniform float uTime;
+      float wisp(float root, float phase) {
+        float y = vUv.y;
+        float wave = 8. * y - 1.15 * uTime + phase;
+        float centre = root + mix(.025, .13, y) * sin(wave);
+        float edge = 1. - smoothstep(0., mix(.045, .12, y), abs(vUv.x - centre));
+        float fade = smoothstep(0., .12, y) * (1. - smoothstep(.42, 1., y));
+        return edge * fade * (.78 + .22 * sin(wave * 1.5));
+      }
+      void main() {
+        float alpha = .34 * wisp(.31, 0.) + .27 * wisp(.67, 2.7);
+        gl_FragColor = vec4(1., .92, .78, alpha);
+      }
+    `,
+  });
+  const steam = fx(markDynamic(new THREE.Mesh(geometry, material)), ORDER.steam);
   steam.visible = !!anchor;
+  if (anchor) steam.position.set(anchor.x, anchor.y, anchor.z);
   world.add(steam);
   return {
     steam,
-    update({ t }) {
-      if (!anchor) return;
-      for (let i = 0; i < STEAM.count; i++) {
-        const p = (t * 0.18 + i / STEAM.count) % 1;
-        positions.set([anchor.x + Math.sin(p * 9 + i) * 0.044, anchor.y + p * 0.32, anchor.z + Math.cos(i * 2) * 0.044], i * 3);
-      }
-      geometry.attributes.position.needsUpdate = true;
+    update({ t, reducedMotion }) {
+      material.uniforms.uTime.value = reducedMotion ? 0 : t;
     },
   };
 }
