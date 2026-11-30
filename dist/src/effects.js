@@ -1007,27 +1007,47 @@ function buildWaterLines() {
 }
 
 // Steam ------------------------------------------------------------------------------------------
-// Almost imperceptible steam above the warm oden counter.
-const STEAM = Object.freeze({ count: 18, color: '#efe4c5', size: 0.055, opacity: 0.11 });
-
+// Two wisps share one upright camera-facing quad. Keep height in world space as the camera orbits.
 function buildSteam(anchor) {
-  const geometry = new THREE.BufferGeometry();
-  const positions = new Float32Array(STEAM.count * 3);
-  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  const material = new THREE.PointsMaterial({ color: STEAM.color, size: STEAM.size, transparent: true, opacity: STEAM.opacity, depthWrite: false });
-  const steam = fx(markDynamic(new THREE.Points(geometry, material)), ORDER.steam);
-  steam.frustumCulled = false;
+  const geometry = new THREE.PlaneGeometry(0.29, 0.37).translate(0, 0.185, 0);
+  const material = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: { uTime: { value: 0 } },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        vec4 p = modelViewMatrix * vec4(0., position.y, 0., 1.);
+        p.x += position.x;
+        gl_Position = projectionMatrix * p;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      varying vec2 vUv;
+      uniform float uTime;
+      float wisp(float root, float phase) {
+        float y = vUv.y;
+        float wave = 8. * y - 1.15 * uTime + phase;
+        float centre = root + mix(.025, .13, y) * sin(wave);
+        float edge = 1. - smoothstep(0., mix(.045, .12, y), abs(vUv.x - centre));
+        float fade = smoothstep(0., .12, y) * (1. - smoothstep(.42, 1., y));
+        return edge * fade * (.78 + .22 * sin(wave * 1.5));
+      }
+      void main() {
+        float alpha = .34 * wisp(.31, 0.) + .27 * wisp(.67, 2.7);
+        gl_FragColor = vec4(1., .92, .78, alpha);
+      }
+    `,
+  });
+  const steam = fx(markDynamic(new THREE.Mesh(geometry, material)), ORDER.steam);
   steam.visible = !!anchor;
+  if (anchor) steam.position.set(anchor.x, anchor.y, anchor.z);
   world.add(steam);
   return {
     steam,
-    update({ t }) {
-      if (!anchor) return;
-      for (let i = 0; i < STEAM.count; i++) {
-        const p = (t * 0.18 + i / STEAM.count) % 1;
-        positions.set([anchor.x + Math.sin(p * 9 + i) * 0.044, anchor.y + p * 0.32, anchor.z + Math.cos(i * 2) * 0.044], i * 3);
-      }
-      geometry.attributes.position.needsUpdate = true;
+    update({ t, reducedMotion }) {
+      material.uniforms.uTime.value = reducedMotion ? 0 : t;
     },
   };
 }

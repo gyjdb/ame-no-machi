@@ -54,13 +54,14 @@ const COLOR = Object.freeze({
   posKeys: '#aebfb1',
   receipt: '#ece5cc',
   coinTray: '#9baea2',
-  warmerShelf: '#a79775',
-  odenDivider: '#97764a',
+  warmerShelf: '#867759',
+  odenBroth: '#775030',
+  odenRim: '#bab8a4',
   urnGauge: '#7dada6',
   clockFace: '#ede5c5',
   queueTape: '#b8a276',
   magazineStrip: '#e2dec4',
-  friedFood: ['#bd945c', '#b88757'],
+  friedFood: ['#a96f3a', '#b58143', '#946039'],
 });
 
 // Label styles (text colour on background) and the physical label sizes of IN-09 --------------------
@@ -180,6 +181,63 @@ const PRODUCT_SIZE = Object.freeze({
   pantry: [0.087, 0.183, 0.048],
 });
 
+// Artwork for just three nearby facings. Each design uses one fixed-size tile in the interior atlas.
+const PACK_PRINT = Object.freeze({
+  milk: {
+    name: 'MILK', bg: '#f8efdc', body: '#356881', height: 0.124,
+    paint(ctx, w, h) {
+      ctx.scale(w / 100, h / 100);
+      ctx.fillStyle = '#345f80';
+      ctx.beginPath();
+      ctx.moveTo(0, 68);
+      ctx.lineTo(38, 18);
+      ctx.lineTo(54, 41);
+      ctx.lineTo(70, 26);
+      ctx.lineTo(100, 66);
+      ctx.lineTo(100, 100);
+      ctx.lineTo(0, 100);
+      ctx.fill();
+      ctx.fillStyle = '#f8efdc';
+      ctx.font = 'bold 25px sans-serif';
+      ctx.fillText('MILK', 50, 78);
+    },
+  },
+  chips: {
+    name: 'NORI', bg: '#244f46', body: '#355d4c', height: 0.105,
+    paint(ctx, w, h) {
+      ctx.scale(w / 100, h / 100);
+      for (const [x, y, colour] of [[37, 35, '#df9d4e'], [60, 49, '#f2cf77']]) {
+        ctx.fillStyle = colour;
+        ctx.beginPath();
+        ctx.ellipse(x, y, 22, 13, -0.65, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#46664e';
+      ctx.fillRect(55, 48, 9, 4);
+      ctx.fillStyle = '#f7edca';
+      ctx.font = 'bold 23px sans-serif';
+      ctx.fillText('NORI', 50, 80);
+    },
+  },
+  candy: {
+    name: 'YUZU', bg: '#963f37', body: '#a44d40', height: 0.073,
+    paint(ctx, w, h) {
+      ctx.scale(w / 100, h / 100);
+      ctx.fillStyle = '#ecc05c';
+      ctx.beginPath();
+      ctx.arc(49, 45, 23, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#aac087';
+      ctx.beginPath();
+      ctx.ellipse(64, 22, 13, 5, -0.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffebcb';
+      ctx.font = 'bold 22px sans-serif';
+      ctx.fillText('YUZU', 50, 83);
+    },
+  },
+});
+
 function createShelfKit() {
   const rand = seededRandom(93017);
   const fixtures = [];
@@ -197,16 +255,21 @@ function createShelfKit() {
     queued.get(kind).push({ x, y: bottom, z, w, height, d, color, angle });
   }
 
-  // Cream label band and a coloured stripe printed on the face of a package (flat plates facing out).
-  function packageMark(x, bottom, z, w, height, d, color, angle = 0) {
+  // Most packages use two instanced strokes. Featured stock has a shared printed front.
+  function packageMark(x, bottom, z, w, height, d, color, angle = 0, print) {
     const band = d * 0.51 + 0.0015;
+    if (print) {
+      labelPanel(x + Math.sin(angle) * band, bottom + height * 0.47, z + Math.cos(angle) * band,
+        w * 0.77, print.height, print.name, { bg: print.bg, paint: print.paint }, angle);
+      return;
+    }
     const stripe = band + 0.0015;
     part('plate', x + Math.sin(angle) * band, bottom + height * 0.38, z + Math.cos(angle) * band, w * 0.58, height * 0.26, 1, '#eee5cb', angle);
     part('plate', x + Math.sin(angle) * stripe, bottom + height * 0.48, z + Math.cos(angle) * stripe, w * 0.37, 0.008, 1, color, angle);
   }
 
   // One product of the given kind standing at (x, bottom, z), its front turned by angle.
-  function product(kind, x, bottom, z, color, angle = 0) {
+  function product(kind, x, bottom, z, color, angle = 0, print) {
     const [w, baseHeight, d] = PRODUCT_SIZE[kind];
     const height = kind === 'chips' ? baseHeight + rand() * 0.029 : baseHeight;
     if (kind === 'bottle' || kind === 'tea') {
@@ -217,11 +280,11 @@ function createShelfKit() {
     } else if (kind === 'milk') {
       part('carton', x, bottom, z, w, height, d, '#e5e2cf', angle);
       part('box', x, bottom + height * 0.73, z, w * 0.84, 0.034, d * 0.9, color, angle);
-      packageMark(x, bottom, z, w, height, d, color, angle);
+      packageMark(x, bottom, z, w, height, d, color, angle, print);
     } else if (kind === 'chips') {
       part('pouch', x, bottom, z, w, height, d, color, angle);
       part('box', x, bottom + height - 0.006, z, w * 0.69, 0.009, d * 0.46, '#ddceaf', angle);
-      packageMark(x, bottom, z, w, height, d, '#7a6c52', angle);
+      packageMark(x, bottom, z, w, height, d, '#7a6c52', angle, print);
     } else if (kind === 'noodles') {
       part('bowl', x, bottom, z, w, height, d, color);
       part('cylinder', x, bottom + height, z, w * 1.03, 0.009, d * 1.03, '#e6d9ba');
@@ -257,7 +320,7 @@ function createShelfKit() {
     } else {
       // 'candy' and 'pantry' boxes.
       part('box', x, bottom, z, w, height, d, color, angle);
-      packageMark(x, bottom, z, w, height, d, '#858979', angle);
+      packageMark(x, bottom, z, w, height, d, '#858979', angle, print);
       part('box', x, bottom + height - 0.012, z, w * 0.95, 0.011, d * 0.94, '#d6d2b8', angle);
     }
   }
@@ -454,8 +517,10 @@ function gondola(shelf, { name, tiers, sections }, z) {
         for (let behind = 0; behind < 2; behind++) {
           // rand() runs only for back-row slots.
           if (behind === 1 && rand() < 0.065) continue;
-          const colour = PRODUCT[(Math.floor(col / 4) + row) % PRODUCT.length];
-          product(kind, colX(col), y, z + side * rowOffset(kind, behind), colour, facing);
+          const print = name === 'gondola-front' && side === 1 && row === tiers.length - 1 && col >= 16 && col <= 18
+            ? PACK_PRINT.chips : undefined;
+          const colour = print?.body ?? PRODUCT[(Math.floor(col / 4) + row) % PRODUCT.length];
+          product(kind, colX(col), y, z + side * rowOffset(kind, behind), colour, facing, print);
         }
       }
       for (let i = 0; i < 10; i++) {
@@ -493,7 +558,11 @@ function windowCase(shelf) {
     for (let col = 0; col < 8; col++) {
       for (let depth = 0; depth < 3; depth++) {
         if (rand() < 0.028) continue;
-        product(CASE_ROWS[row], x - 0.455 + col * 0.132, y, z - 0.21 + depth * 0.183, PRODUCT[col % PRODUCT.length]);
+        // Two chilled milk facings beside the sandwiches on the counter end of the window case.
+        const kind = row === 1 && col >= 6 ? 'milk' : CASE_ROWS[row];
+        const print = PACK_PRINT[kind];
+        product(kind, x - 0.455 + col * 0.132, y, z - 0.21 + depth * 0.183,
+          print?.body ?? PRODUCT[col % PRODUCT.length], 0, print);
       }
     }
     for (let col = 0; col < 5; col++) priceTag(x - 0.43 + col * 0.213, y - 0.010, shelfFront + 0.001, row === 0 ? '¥198' : '¥138');
@@ -684,7 +753,12 @@ function impulseShelves({ product }) {
   for (let row = 0; row < 2; row++) {
     const y = 0.83 + row * 0.20;
     box(2.1, y, -0.5825, 0.80, 0.023, 0.075, creamFixture, world, false);
-    for (let i = 0; i < 9; i++) product('candy', 1.754 + i * 0.086, y + 0.0115, -0.574, PRODUCT[Math.floor(i / 3)]);
+    for (let i = 0; i < 9; i++) {
+      // The yuzu sweets on the upper shelf have sold down to one box at the left of their strip.
+      if (row === 1 && (i === 4 || i === 5)) continue;
+      const print = row === 1 && i === 3 ? PACK_PRINT.candy : undefined;
+      product('candy', 1.754 + i * 0.086, y + 0.0115, -0.574, print?.body ?? PRODUCT[Math.floor(i / 3)], 0, print);
+    }
   }
   box(1.22, 1.16, -0.85, 0.07, 0.32, 0.25, metalFixture);
   for (let i = 0; i < 6; i++) box(1.185, 1.17, -0.94 + i * 0.033, 0.018, 0.27, 0.027, fixtureToon(COLOR.bagStack), world, false);
@@ -702,29 +776,83 @@ function hotFoodWarmer({ part, sign }) {
   glassPanel(2.28, 1.75, -0.73, 0.462, 0.416);
   for (const y of [1.532, 1.736]) {
     box(2.28, y - 0.01, -0.963, 0.445, 0.018, 0.408, fixtureToon(COLOR.warmerShelf), world, false);
-    for (let i = 0; i < 4; i++) {
-      for (let j = 0; j < 3; j++) {
-        part('sphere', 2.116 + i * 0.108, y - 0.001, -1.105 + j * 0.13, 0.085, 0.058, 0.079, COLOR.friedFood[i % 2]);
-      }
-    }
+  }
+  // Oval croquettes on the lower tray, a few craggy pieces of karaage above.
+  const croquettes = [[2.15, -1.08, 0.12], [2.29, -1.08, -0.15], [2.43, -1.06, 0.1],
+    [2.18, -0.96, -0.24], [2.34, -0.84, 0.18]];
+  for (const [x, z, angle] of croquettes) {
+    part('sphere', x, 1.531, z, 0.115, 0.047, 0.075, COLOR.friedFood[1], angle);
+  }
+  const karaage = [[2.15, -1.06], [2.32, -1.09], [2.42, -0.98], [2.27, -0.85]];
+  for (const [x, z] of karaage) {
+    part('sphere', x, 1.735, z, 0.083, 0.066, 0.075, COLOR.friedFood[0]);
+    part('sphere', x + 0.024, 1.749, z + 0.012, 0.054, 0.056, 0.046, COLOR.friedFood[2]);
   }
   box(2.28, 1.948, -0.98, 0.413, 0.017, 0.038, EMIT.warmer, world, false);
   sign(2.28, roofTop + SIGN_H / 2, -0.99, 0.52, 'あつあつ', 'double');
 }
 
-// Divided oden well on the return with a side label, and a cup of chopsticks.
+// The little counter card uses the skewer silhouettes seen in the well: konnyaku, egg, and tofu.
+function paintOdenCard(ctx, w, h) {
+  ctx.scale(w / 300, h / 120);
+  ctx.strokeStyle = '#f6dc9d';
+  ctx.fillStyle = '#f6dc9d';
+  ctx.lineWidth = 4;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(31, 99);
+  ctx.lineTo(77, 18);
+  ctx.stroke();
+  ctx.save();
+  ctx.translate(55, 57);
+  ctx.rotate(0.52);
+  ctx.fillRect(-13, 13, 26, 17);
+  ctx.beginPath();
+  ctx.arc(0, -1, 12, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(0, -41);
+  ctx.lineTo(14, -17);
+  ctx.lineTo(-14, -17);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+  ctx.fillStyle = '#fff1c9';
+  ctx.font = '700 57px "Komorebi", sans-serif';
+  ctx.fillText('おでん', 185, 62);
+}
+
+// Divided oden well on the return with a side label, a counter card and a cup of chopsticks.
 function odenWell({ part }) {
+  const x = 1.385;
+  const z = -1.865;
   const wellTop = WORKTOP_Y + 0.086;
-  box(1.385, WORKTOP_Y + 0.043, -1.865, 0.304, 0.086, 0.472, metalFixture);
-  for (let i = 0; i < 2; i++) {
-    for (let j = 0; j < 3; j++) {
-      const x = 1.317 + i * 0.136;
-      const z = -2.015 + j * 0.15;
-      box(x, wellTop + 0.006, z, 0.126, 0.012, 0.137, fixtureToon(COLOR.odenDivider), world, false);
-      part(j === 1 ? 'bowl' : 'sphere', x, wellTop + 0.012, z, 0.066, 0.035, 0.066, j === 2 ? '#dec392' : '#d3b98b');
-    }
+  const broth = wellTop + 0.004;
+  const rim = fixtureToon(COLOR.odenRim);
+  box(x, WORKTOP_Y + 0.043, z, 0.304, 0.086, 0.472, metalFixture);
+  box(x, wellTop + 0.002, z, 0.282, 0.004, 0.450, fixtureToon(COLOR.odenBroth), world, false);
+  for (const dx of [-0.144, 0, 0.144]) {
+    box(x + dx, wellTop + 0.008, z, 0.009, 0.016, 0.454, rim, world, false);
   }
+  for (const dz of [-0.228, -0.075, 0.075, 0.228]) {
+    box(x, wellTop + 0.008, z + dz, 0.296, 0.016, 0.009, rim, world, false);
+  }
+  part('sphere', x - 0.070, broth, z + 0.147, 0.072, 0.041, 0.091, '#f3dab0', -0.3);
+  part('triangle', x + 0.068, broth, z + 0.147, 0.086, 0.058, 0.058, '#696459', -0.2);
+  part('cylinder', x - 0.070, broth, z, 0.091, 0.025, 0.091, '#e2bd78');
+  part('box', x + 0.068, broth, z, 0.084, 0.04, 0.091, '#ba793e', 0.13);
+  for (const dz of [-0.179, -0.121]) {
+    part('sphere', x - 0.071, broth, z + dz, 0.055, 0.036, 0.055, '#ba8d61');
+  }
+  part('box', x + 0.066, broth, z - 0.15, 0.066, 0.033, 0.085, '#47523f', -0.12);
+  part('box', x + 0.066, broth + 0.030, z - 0.15, 0.070, 0.008, 0.018, '#b99965', -0.12);
   labelPanel(1.385 - 0.153, WORKTOP_Y + 0.043, -1.865, 0.38, 0.07, 'おでん', STYLE.tag, -Math.PI / 2);
+
+  // Clip the card behind the rim and angle it toward the glazed corner.
+  box(x, WORKTOP_Y + 0.008, -2.164, 0.105, 0.016, 0.05, metalFixture, world, false);
+  rod([x, WORKTOP_Y + 0.016, -2.164], [x, wellTop + 0.167, -2.164], 0.005, metalFixture);
+  labelPanel(x, wellTop + 0.224, -2.164, 0.305, 0.122, 'おでん',
+    { bg: '#934d37', back: 'double', paint: paintOdenCard }, 0.55);
   cyl(1.385, WORKTOP_Y + 0.073, -2.30, 0.063, 0.146, creamFixture);
   for (let i = 0; i < 7; i++) rod([1.35 + i * 0.011, WORKTOP_Y + 0.057, -2.30], [1.35 + i * 0.011, WORKTOP_Y + 0.287, -2.30], 0.0035, metalFixture);
 }

@@ -96,12 +96,12 @@ const FRAMING = {
   target: [0, 1.9, 0],           // starting orbit target, re-centred sideways by the fit
 };
 
-// Presets (PR-08). The poses are composed for a 16:9 frame; tall frames widen the field of view and
-// pull the camera back along its line of sight so the subject keeps its width (PRESET_TALL).
+// Presets (PR-08). The poses are composed for 16:9. Most tall frames widen and pull back;
+// the window close-up stays at the glass to keep the appliances out of the sightline.
 const PRESETS = Object.freeze({
   hero: Object.freeze({ home: true }),
   street: Object.freeze({ position: [2.4, 1.75, 12.6], target: [-0.6, 1.45, 0.2], fov: 40 }),
-  window: Object.freeze({ position: [-1.9, 1.85, 2.75], target: [-2.2, 1.1, -1.7], fov: 44 }),
+  window: Object.freeze({ position: [3.20, 2.38, -1.02], target: [1.48, 1.60, -1.90], fov: 37 }),
   overhead: Object.freeze({ position: [1.2, 17.5, 5.4], target: [-1.0, 1.0, -1.9], fov: 36 }),
   back: Object.freeze({ position: [-6.5, 4.2, -13.5], target: [0.4, 1.6, -5.2], fov: 36 }),
 });
@@ -233,6 +233,7 @@ export function createCameraRig(ctx) {
   // colliders). Between frames camera.position holds the drawn position.
   const desired = camera.position.clone();
   const drawn = camera.position.clone();
+  let frameWindowOnResize = false;
 
   // OrbitControls also calls update() from its own pointer, wheel and touch handlers, between frames,
   // when camera.position holds the drawn (collision-resolved) position. Every update therefore starts
@@ -415,10 +416,11 @@ export function createCameraRig(ctx) {
     // Tall frame: a wider field of view, then pull back until the 16:9 width is covered again.
     const k = smooth(PRESET_TALL.aspect[0], PRESET_TALL.aspect[1], state.aspect);
     const fov = preset.fov + PRESET_TALL.extraFov * (1 - k);
+    pose.fov = fov;
+    if (name === 'window') return pose;
     const wanted = Math.tan(preset.fov * DEG / 2) * PRESET_TALL.referenceAspect;
     const have = Math.tan(fov * DEG / 2) * state.aspect;
     const pull = clamp(wanted / have, 1, PRESET_TALL.maxPullBack);
-    pose.fov = fov;
     pose.radius *= lerp(pull, 1, k);
     return pose;
   }
@@ -462,6 +464,7 @@ export function createCameraRig(ctx) {
 
   // Any user input: stops a flight, the intro or the drift where they are, and leaves free mode.
   function interrupt() {
+    frameWindowOnResize = false;
     state.motion = null;
     state.drift = null;
     state.idleTime = 0;
@@ -483,7 +486,7 @@ export function createCameraRig(ctx) {
     canvas.style.transition = `opacity ${CUT.fadeMs}ms linear`;
     canvas.style.opacity = '0';
     cutTimer = setTimeout(() => {
-      applyPose(pose);
+      applyPose(frameWindowOnResize ? presetPose('window') : pose);
       snapArm();
       state.pristine = home;
       state.snapCutaway = true;
@@ -500,6 +503,7 @@ export function createCameraRig(ctx) {
     const pose = name ? presetPose(name) : dest.position ? poseFromView(dest.position, dest.target, dest.fov ?? camera.fov) : dest;
     const home = name ? !!PRESETS[name].home : !!opts.home;
     interrupt();
+    frameWindowOnResize = name === 'window';
     if (!home) state.pristine = false;
     if (ctx.reducedMotion || opts.instant) {
       if (opts.instant) {
@@ -908,7 +912,14 @@ export function createCameraRig(ctx) {
     const maxDistance = ORBIT.maxDistanceFactor * state.home.radius;
     if (state.free) savedLimits.maxDistance = maxDistance;
     else controls.maxDistance = maxDistance;
-    if (state.motion?.home) state.motion.to = presetPose('hero');
+    if (frameWindowOnResize) {
+      const pose = presetPose('window');
+      if (state.motion) state.motion.to = pose;
+      else {
+        applyPose(pose);
+        snapArm();
+      }
+    } else if (state.motion?.home) state.motion.to = presetPose('hero');
     else if (state.pristine && !state.motion && !state.free) {
       applyPose(state.home);
       snapArm();
