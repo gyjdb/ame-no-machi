@@ -136,7 +136,7 @@
 //
 // URL PARAMETERS (all optional)
 //   ?t=<s>           freeze animation time (deterministic renders; no intro, no hint, no governor)
-//   ?view=<preset>   start at hero | street | window | overhead | back (no intro, no hint)
+//   ?view=<preset>   start at hero | street | window | overhead | back | aisle (no intro, no hint)
 //   ?quality=<tier>  high | medium | low (fixed tier: the governor stays off)
 //   ?hint=0          never show the first-visit hint          ?idle=0   no idle drift
 //   ?debug           kit warnings, mergeStatic failures throw, window.__AME__
@@ -221,7 +221,7 @@ const html = document.documentElement;
 const params = new URLSearchParams(location.search);
 const FREEZE = parseTime(params.get('t'));
 const DEBUG = params.has('debug');
-const START_VIEW = params.get('view');
+const START_VIEW = params.get('view') ?? html.dataset.startView ?? null;
 const reducedMotionQuery = matchMedia('(prefers-reduced-motion: reduce)');
 const copy = readCopy();
 
@@ -1298,8 +1298,9 @@ function bindViewChooser() {
 // First-visit hint (PR-16): never automatically shown under ?hint=0, ?t or ?view.
 function showHint(openViews) {
   const el = document.getElementById('ame-hint');
-  if (!el || params.get('hint') === '0' || FREEZE !== null || START_VIEW) return;
   const touch = matchMedia('(pointer: coarse)').matches;
+  if (!el || params.get('hint') === '0' || FREEZE !== null || params.has('view')) return;
+  if (!touch && START_VIEW) return;
   const key = touch ? HINT.touchKey : HINT.key;
   try {
     if (localStorage.getItem(key)) return;

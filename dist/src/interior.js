@@ -225,7 +225,7 @@ const PRODUCT_SIZE = Object.freeze({
   bread: [0.137, 0.071, 0.083],
   can: [0.069, 0.131, 0.069],
   bento: [0.155, 0.052, 0.12],
-  rice: [0.109, 0.115, 0.059],
+  rice: [0.124, 0.157, 0.079],
   sandwich: [0.109, 0.115, 0.059],
   dessert: [0.086, 0.081, 0.086],
   toiletry: [0.086, 0.196, 0.065],
@@ -233,7 +233,7 @@ const PRODUCT_SIZE = Object.freeze({
   pantry: [0.087, 0.183, 0.048],
 });
 
-// Artwork for just three nearby facings. Each design uses one fixed-size tile in the interior atlas.
+// Featured packages reuse fixed-size artwork in the interior atlas.
 const PACK_PRINT = Object.freeze({
   milk: {
     name: 'MILK', bg: '#f8efdc', body: '#356881', height: 0.124,
@@ -342,9 +342,14 @@ function createShelfKit() {
     } else if (kind === 'noodles') {
       part('bowl', x, bottom, z, w, height, d, color);
       part('cylinder', x, bottom + height, z, w * 1.03, 0.009, d * 1.03, '#e6d9ba');
-      packageMark(x, bottom, z, w, height, d, color, angle);
+      if (print === RAMEN) {
+        part('cylinder', x, bottom + height * 0.64, z, w * 0.94, 0.009, d * 0.94, RAMEN.ink);
+        groundLabel(x, bottom + height + 0.0095, z, w, d, 'しょうゆ', { kind: 'interior', paint: paintRamenLid }, angle);
+      } else {
+        packageMark(x, bottom, z, w, height, d, color, angle);
+      }
     } else if (kind === 'bread') {
-      part('sphere', x, bottom, z, w, height, d, '#bf9767', angle);
+      part('sphere', x, bottom, z, w, height, d, color, angle);
       part('box', x, bottom + 0.018, z, 0.032, 0.055, d * 0.89, '#e6d9b9', angle);
     } else if (kind === 'can') {
       part('cylinder', x, bottom, z, w, height, d, color);
@@ -356,14 +361,12 @@ function createShelfKit() {
       part('sphere', x + 0.036, bottom + 0.017, z - 0.03, 0.044, 0.024, 0.037, '#b48650');
       part('sphere', x + 0.036, bottom + 0.017, z + 0.031, 0.039, 0.030, 0.034, '#83a375');
       part('box', x, bottom + 0.043, z, w * 0.95, 0.004, 0.022, '#c6cdb7');
-    } else if (kind === 'rice' || kind === 'sandwich') {
+    } else if (kind === 'rice') {
+      chilledRice(part, x, bottom, z, color, angle);
+    } else if (kind === 'sandwich') {
       part('triangle', x, bottom, z, w, height, d, '#e9e2c9', angle);
-      if (kind === 'rice') {
-        part('box', x, bottom, z + d * 0.49, w * 0.36, height * 0.44, 0.009, '#455853', angle);
-      } else {
-        part('triangle', x, bottom + 0.012, z + d * 0.51, w * 0.69, height * 0.72, 0.003, '#c9b16d', angle);
-        part('triangle', x, bottom + 0.014, z + d * 0.54, w * 0.44, height * 0.45, 0.003, '#91aa79', angle);
-      }
+      part('triangle', x, bottom + 0.012, z + d * 0.51, w * 0.69, height * 0.72, 0.003, '#c9b16d', angle);
+      part('triangle', x, bottom + 0.014, z + d * 0.54, w * 0.44, height * 0.45, 0.003, '#91aa79', angle);
     } else if (kind === 'dessert') {
       part('bowl', x, bottom, z, w, height, d, '#e7ddc1');
       part('sphere', x, bottom + height, z, w * 0.92, 0.038, d * 0.92, color);
@@ -424,7 +427,21 @@ const SEGMENTS = Object.freeze({ cylinder: 8, bowl: 8, sphere: [8, 6], bottle: 8
 
 function productPrimitives() {
   const standing = (geometry) => geometry.translate(0, 0.5, 0);
-  const lathe = (points, segments) => new THREE.LatheGeometry(points.map(([x, y]) => new THREE.Vector2(x, y)), segments);
+  function lathe(points, segments) {
+    const geometry = new THREE.LatheGeometry(points.map(([x, y]) => new THREE.Vector2(x, y)), segments);
+    // At the ends of a closed profile, an entire ring converges to one point.
+    // Keep the original normals and skip the zero-area triangles on each instance.
+    const position = geometry.attributes.position;
+    const index = geometry.index.array;
+    const faces = [];
+    const triangle = new THREE.Triangle();
+    for (let i = 0; i < index.length; i += 3) {
+      const a = index[i], b = index[i + 1], c = index[i + 2];
+      if (triangle.setFromAttributeAndIndices(position, a, b, c).getArea() > 0) faces.push(a, b, c);
+    }
+    geometry.setIndex(faces);
+    return geometry;
+  }
   return {
     box: standing(new THREE.BoxGeometry(1, 1, 1)),
     plate: standing(new THREE.PlaneGeometry(1, 1)),
@@ -453,17 +470,70 @@ function prism(points) {
 // a lit header with its sign, side light strips, and two glass doors each.
 const FRIDGE = Object.freeze({ w: 1.60, d: 0.60, z: -4.44, shelf0: 0.574, shelfPitch: 0.399, shelves: 5 });
 const FRIDGES = Object.freeze([
-  { x: -3.85, kind: 'drink', title: 'ドリンク' },
-  { x: -2.20, kind: 'milk', title: 'ミルク・お茶' },
-  { x: -0.55, kind: 'food', title: 'お弁当・サンド' },
+  { x: -3.85, kind: 'drink', title: 'ドリンク', ink: '#386a80' },
+  { x: -2.20, kind: 'milk', title: 'ミルク・お茶', ink: '#40674f' },
+  { x: -0.55, kind: 'food', title: 'おにぎり・お弁当', ink: '#854a40' },
 ]);
-const FOOD_ROWS = Object.freeze(['bento', 'rice', 'sandwich', 'dessert', 'bento']);
+const FOOD_ROWS = ['bento', 'dessert', 'bento', 'rice', 'sandwich'];
+const CHILLED_PRICE = { bento: '¥398', dessert: '¥198', rice: '¥158', sandwich: '¥248',
+  can: '¥128', bottle: '¥148', milk: '¥198', tea: '¥148' };
+const DRINK_COLOURS = ['#83aec1', '#d69a50', '#87988d'];
+const TEA_LABELS = [
+  { text: 'お茶', ink: '#386441', liquid: '#a3a05a' },
+  { text: 'MUGI', ink: '#8d5131', liquid: '#b78b50' },
+  { text: 'お茶', ink: '#667b49', liquid: '#a2a45f' },
+];
+const FOOD_SEALS = ['#bc5946', '#5f8061', '#af8250'];
+const COFFEE_MILK = {
+  name: 'COFFEE MILK', bg: '#82513b', height: 0.124,
+  paint(ctx, w, h) {
+    ctx.scale(w / 100, h / 100);
+    ctx.fillStyle = '#f4d7ac';
+    ctx.beginPath();
+    ctx.ellipse(50, 34, 21, 13, -0.72, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#82513b';
+    ctx.lineWidth = 3.7;
+    ctx.beginPath();
+    ctx.moveTo(35, 47);
+    ctx.bezierCurveTo(39, 31, 57, 39, 65, 21);
+    ctx.stroke();
+    ctx.fillStyle = '#fff0cf';
+    ctx.font = 'bold 23px sans-serif';
+    ctx.fillText('COFFEE', 50, 67);
+    ctx.font = 'bold 16px sans-serif';
+    ctx.fillText('MILK', 50, 86);
+  },
+};
+
+// Seaweed wraps fold over the lower corners. The paper flavour seal sits on the tear strip.
+function chilledRice(part, x, y, z, seal, angle) {
+  const [w, h, d] = PRODUCT_SIZE.rice;
+  const dx = Math.sin(angle), dz = Math.cos(angle);
+  function layer(kind, lift, front, width, height, depth, colour) {
+    part(kind, x + dx * front, y + lift, z + dz * front, width, height, depth, colour, angle);
+  }
+  layer('triangle', 0, 0, w, h, d, '#efead6');
+  layer('triangle', 0.002, 0.004, w * 0.92, 0.128, 0.075, '#3d5147');
+  layer('plate', 0.004, 0.0425, 0.010, 0.120, 1, '#c5bb89');
+  layer('plate', 0.047, 0.0435, 0.052, 0.034, 1, seal);
+  layer('plate', 0.057, 0.0445, 0.030, 0.005, 1, '#f6ead0');
+}
+
+function chilledTea({ part }, x, y, z, flavour, front) {
+  const { text, ink, liquid } = TEA_LABELS[flavour];
+  part('bottle', x, y, z, 0.079, 0.225, 0.079, liquid);
+  part('cylinder', x, y + 0.204, z, 0.037, 0.026, 0.037, '#e9e3c9');
+  part('cylinder', x, y + 0.054, z, 0.082, 0.094, 0.082, ink);
+  if (front) labelPanel(x, y + 0.102, z + 0.042, 0.055, 0.041, text,
+    { color: '#f8edcc', bg: ink, size: 0.44 });
+}
 
 function refrigerators(shelf) {
   for (const unit of FRIDGES) refrigerator(shelf, unit);
 }
 
-function refrigerator(shelf, { x, kind, title }) {
+function refrigerator(shelf, { x, kind, title, ink }) {
   const { rand, fixture, product, priceTag, sign } = shelf;
   const { w, d, z } = FRIDGE;
   fixture('refrigerator-' + kind, 'back-wall', x, z, w, d);
@@ -477,12 +547,14 @@ function refrigerator(shelf, { x, kind, title }) {
   for (const side of [-1, 1]) box(x + side * (w / 2 - 0.025), cabinetY, z, 0.045, cabinetH, d, white);
   box(x, 2.83, z, w, 0.095, d, white);
 
-  // Lit header and side strips (on BASE, so the road reflection shows them), and the header sign.
+  // The category band is printed on the header. Light comes from its underside and the side rails.
   scope({ layer: LAYERS.BASE }, () => {
-    box(x, 2.69, z + 0.305, w - 0.035, 0.183, 0.035, EMIT.fridgeStrip, world, false);
+    box(x, 2.69, z + 0.305, w - 0.035, 0.183, 0.035, metalFixture, world, false);
+    box(x, 2.609, z + 0.324, w - 0.08, 0.016, 0.005, EMIT.fridgeStrip, world, false);
     for (const side of [-1, 1]) box(x + side * 0.728, 1.62, z + 0.235, 0.018, 1.96, 0.018, EMIT.fridgeStrip, world, false);
   });
-  sign(x, 2.69, z + 0.3235, w - 0.10, title, 'none', 0, world, { ppm: LABEL_PPM.high });
+  sign(x, 2.69, z + 0.3235, w - 0.10, title, 'none', 0, world,
+    { bg: ink, color: '#f5edce', size: 0.79, ppm: LABEL_PPM.high });
 
   // Shelves with products two deep and price tags on the shelf lips.
   const food = kind === 'food';
@@ -490,22 +562,37 @@ function refrigerator(shelf, { x, kind, title }) {
   const pitch = (w - 0.16) / cols;
   for (let row = 0; row < FRIDGE.shelves; row++) {
     const y = FRIDGE.shelf0 + row * FRIDGE.shelfPitch;
+    const pKind = food ? FOOD_ROWS[row] : kind === 'milk' ? (row === 1 || row === 2 ? 'tea' : 'milk')
+      : row < 2 ? 'can' : 'bottle';
+    // A shallow rear step exposes the second row of food over the front row.
+    const step = food ? 0.057 : 0;
+    if (food) box(x, y + step / 2, z - 0.002, w - 0.13, step, 0.156, creamFixture, world, false);
     const backFace = z - 0.254;
     shelf.shade.ribbon([x - 0.75, y - 0.028, backFace], [x + 0.75, y - 0.028, backFace], [0, -0.16, 0], 0.82);
     box(x, y - 0.014, z + 0.015, w - 0.09, 0.027, d - 0.11, white, world, false);
     box(x, y - 0.014, z + 0.275, w - 0.09, 0.053, 0.025, creamFixture, world, false);
     for (let col = 0; col < cols; col++) {
-      for (let back = 0; back < 2; back++) {
-        // rand() runs for every slot (front and back) to keep the stream order.
-        if (rand() < 0.025 && back === 1) continue;
-        const drinkKind = row === 0 ? 'can' : 'bottle';
-        const pKind = food ? FOOD_ROWS[row] : kind === 'milk' ? (row % 2 ? 'milk' : 'tea') : drinkKind;
+      const flavour = Math.floor(col * 3 / cols);
+      for (let depth = 0; depth < 2; depth++) {
+        const front = depth === 1;
+        const sold = rand() < 0.025;
+        if (front && (sold || (food && col === (row * 3 + 4) % cols))) continue;
         const px = x - (w - 0.16) / 2 + pitch * (col + 0.5);
-        const pz = z + (food ? -0.067 : 0.003) + back * 0.16;
-        product(pKind, px, y, pz, PRODUCT[(col + row * 2) % PRODUCT.length]);
+        const pz = z + (front ? 0.185 : -0.002);
+        const base = y + (front ? 0 : step);
+        if (pKind === 'tea') chilledTea(shelf, px, base, pz, flavour, front);
+        else {
+          const color = food ? FOOD_SEALS[flavour] : DRINK_COLOURS[flavour];
+          const print = front && pKind === 'milk' ? (flavour === 1 ? COFFEE_MILK : PACK_PRINT.milk) : undefined;
+          product(pKind, px, base, pz, color, 0, print);
+          if (pKind === 'bento') {
+            shelf.part('sphere', px - 0.036, base + 0.041, pz - 0.021, 0.022, 0.011, 0.020, '#b05242');
+            shelf.part('plate', px + 0.042, base + 0.002, pz + 0.061, 0.048, 0.014, 1, color);
+          }
+        }
       }
     }
-    for (let i = 0; i < 6; i++) priceTag(x - 0.62 + i * 0.247, y - 0.009, z + 0.2885, food ? '¥298' : '¥148');
+    for (const dx of [-0.48, 0, 0.48]) priceTag(x + dx + 0.10, y - 0.009, z + 0.2885, CHILLED_PRICE[pKind]);
   }
 
   // Two glass doors with handles (on two standoffs from the glass), and the centre post.
@@ -523,7 +610,7 @@ function refrigerator(shelf, { x, kind, title }) {
 // and a taller pantry row. Each section holds one category on every tier, under a promotion pennant.
 const GONDOLAS = Object.freeze([
   { name: 'gondola-front', tiers: [0.53, 0.85, 1.17], sections: ['bread', 'candy', 'chips'] },
-  { name: 'gondola-middle', tiers: [0.53, 0.86, 1.19, 1.52], sections: ['noodles', 'candy', 'chips'] },
+  { name: 'gondola-middle', tiers: [0.53, 0.86, 1.19, 1.52], sections: ['chips', 'candy', 'noodles'] },
   { name: 'gondola-rear', tiers: [0.53, 0.90, 1.27, 1.64], sections: ['toiletry', 'bottle', 'pantry'] },
 ]);
 const GONDOLA_COLS = 20;
@@ -531,6 +618,60 @@ const GONDOLA_PITCH = 0.1517;
 const SECTION_COLS = Object.freeze([[0, 6], [7, 13], [14, 19]]);
 const PENNANT_TEXT = Object.freeze(['新商品', 'おすすめ', 'お買い得']);
 const LIP = Object.freeze({ z: 0.252, inner: 0.243 });   // 18 mm price-tag lip at ±0.252
+
+// Each group of three facings carries one flavour. A category keeps its colours across fixture runs.
+const SHELF_STOCK = Object.freeze({
+  bread: { colours: ['#ca9b64', '#b28156'], price: '¥138' },
+  candy: { colours: ['#9f535a', '#efc570', '#cf8050'], price: '¥108' },
+  chips: { colours: ['#436253', '#d2aa62', '#a86645'], price: '¥158' },
+  noodles: { colours: ['#f0dcc0', '#b97a54'], price: '¥198' },
+  toiletry: { colours: ['#79a7aa', '#527793'], price: '¥298' },
+  bottle: { colours: ['#89a9a0', '#b98a53'], price: '¥148' },
+  pantry: { colours: ['#bb9460', '#83765c'], price: '¥198' },
+});
+const RAMEN = Object.freeze({ body: '#f4e5c6', ink: '#a73c30' });
+
+// Vermilion bowl and chopsticks on the shelf card and the matching foil lids.
+function paintRamenBowl(ctx) {
+  ctx.fillStyle = RAMEN.ink;
+  ctx.beginPath();
+  ctx.moveTo(9, 48);
+  ctx.lineTo(91, 48);
+  ctx.quadraticCurveTo(80, 78, 52, 80);
+  ctx.quadraticCurveTo(23, 78, 9, 48);
+  ctx.fill();
+  ctx.fillRect(37, 80, 27, 5);
+  ctx.strokeStyle = '#574532';
+  ctx.lineWidth = 4;
+  ctx.lineCap = 'round';
+  for (const y of [0, 7]) {
+    ctx.beginPath(); ctx.moveTo(42, 39 + y); ctx.lineTo(84, 14 + y); ctx.stroke();
+  }
+}
+
+function paintRamenLid(ctx, w, h) {
+  ctx.scale(w / 100, h / 100);
+  // Leave the four corners clear so the printed circle stays within the cup's octagonal rim.
+  ctx.fillStyle = RAMEN.body;
+  ctx.strokeStyle = RAMEN.ink;
+  ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.arc(50, 50, 42, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.save();
+  ctx.translate(15, 7); ctx.scale(0.70, 0.70);
+  paintRamenBowl(ctx);
+  ctx.restore();
+  ctx.fillStyle = '#574532';
+  ctx.font = '700 14px "Komorebi", sans-serif';
+  ctx.fillText('しょうゆ', 50, 76);
+}
+
+function paintRamenCard(ctx, w, h) {
+  ctx.scale(w / 390, h / 100);
+  paintRamenBowl(ctx);
+  ctx.fillStyle = RAMEN.ink;
+  ctx.font = '700 65px "Komorebi", sans-serif';
+  ctx.fillText('ラーメン', 230, 50);
+}
 
 function gondolas(shelf) {
   GONDOLAS.forEach((spec, i) => gondola(shelf, spec, INTERIOR.gondolaZ[i]));
@@ -545,7 +686,7 @@ function sectionOf(col) {
 function rowOffset(kind, behind) {
   const depth = PRODUCT_SIZE[kind][2];
   const outer = Math.min(0.205, LIP.inner - depth / 2);
-  return behind ? outer : Math.min(0.09, outer - depth - 0.002);
+  return behind ? Math.min(0.09, outer - depth - 0.002) : outer;
 }
 
 function gondola(shelf, { name, tiers, sections }, z) {
@@ -572,19 +713,30 @@ function gondola(shelf, { name, tiers, sections }, z) {
       shelf.shade.ribbon([x - edge, y + 0.0005, backFace], [x + edge, y + 0.0005, backFace], [0, 0, side * 0.18], 0.67);
       if (row > 0) shelf.shade.ribbon([x - edge, y - 0.030, backFace], [x + edge, y - 0.030, backFace], [0, -0.13, 0], 0.83);
       const facing = side < 0 ? Math.PI : 0;
+      const featureTier = row === tiers.length - 1;
       for (let col = 0; col < GONDOLA_COLS; col++) {
-        const kind = sections[sectionOf(col)];
+        const section = sectionOf(col);
+        const kind = sections[section];
+        const { colours, price } = SHELF_STOCK[kind];
+        const slot = col - SECTION_COLS[section][0];
+        const group = Math.floor(slot / 3);
+        const colour = colours[(group + row) % colours.length];
+        let print;
+        if (featureTier && name === 'gondola-front' && col >= 16 && col <= 18) print = PACK_PRINT.chips;
+        if (featureTier && kind === 'candy' && group === 0) print = PACK_PRINT.candy;
+        if (slot % 3 === 0) priceTag(colX(col), y - 0.012, z + side * (LIP.z + 0.010), price, facing);
         for (let behind = 0; behind < 2; behind++) {
-          // rand() runs only for back-row slots.
           if (behind === 1 && rand() < 0.065) continue;
-          const print = name === 'gondola-front' && side === 1 && row === tiers.length - 1 && col >= 16 && col <= 18
-            ? PACK_PRINT.chips : undefined;
-          const colour = print?.body ?? PRODUCT[(Math.floor(col / 4) + row) % PRODUCT.length];
-          product(kind, colX(col), y, z + side * rowOffset(kind, behind), colour, facing, print);
+          const pz = z + side * rowOffset(kind, behind);
+          if (kind === 'noodles' && featureTier) {
+            // A low two-high display, stepped down at the aisle end to expose the printed lids.
+            const stack = behind === 1 && col < 17;
+            product(kind, colX(col), y, pz, RAMEN.body, facing, stack ? undefined : RAMEN);
+            if (stack) product(kind, colX(col), y + PRODUCT_SIZE.noodles[1] + 0.009, pz, RAMEN.body, facing, RAMEN);
+          } else {
+            product(kind, colX(col), y, pz, print?.body ?? colour, facing, print);
+          }
         }
-      }
-      for (let i = 0; i < 10; i++) {
-        priceTag(x - 1.40 + i * 0.310, y - 0.012, z + side * (LIP.z + 0.010), i % 4 === 1 ? '¥108' : '¥158', facing);
       }
     }
   });
@@ -594,7 +746,11 @@ function gondola(shelf, { name, tiers, sections }, z) {
     const px = (colX(first) + colX(last)) / 2;
     const y = top + 0.32;
     rod([px, top, z], [px, y - PENNANT.h / 2, z], 0.007, metalFixture);
-    labelPanel(px, y, z, PENNANT.w, PENNANT.h, PENNANT_TEXT[s], { ...STYLE.pennant, back: 'double' });
+    if (sections[s] === 'noodles') {
+      labelPanel(px, y, z, PENNANT.w, PENNANT.h, 'ラーメン', { bg: RAMEN.body, paint: paintRamenCard, back: 'double' });
+    } else {
+      labelPanel(px, y, z, PENNANT.w, PENNANT.h, PENNANT_TEXT[s], { ...STYLE.pennant, back: 'double' });
+    }
   });
 }
 
@@ -614,18 +770,22 @@ function windowCase(shelf) {
 
   const shelfFront = z + 0.29;
   CASE.shelves.forEach((y, row) => {
+    // The middle tier ends in two milk facings; the price cards follow the same grouping.
+    const kindAt = col => row === 1 && col >= 6 ? 'milk' : CASE_ROWS[row];
+    const columnX = col => x + (col - 3.5) * 0.127;
     box(x, y - 0.018, z, 1.03, 0.036, 0.58, white, world, false);
     for (let col = 0; col < 8; col++) {
+      const kind = kindAt(col);
+      const print = PACK_PRINT[kind];
+      const flavour = Math.floor(col * FOOD_SEALS.length / 8);
       for (let depth = 0; depth < 3; depth++) {
         if (rand() < 0.028) continue;
-        // Two chilled milk facings beside the sandwiches on the counter end of the window case.
-        const kind = row === 1 && col >= 6 ? 'milk' : CASE_ROWS[row];
-        const print = PACK_PRINT[kind];
-        product(kind, x - 0.455 + col * 0.132, y, z - 0.21 + depth * 0.183,
-          print?.body ?? PRODUCT[col % PRODUCT.length], 0, print);
+        product(kind, columnX(col), y, z - 0.21 + depth * 0.183, print?.body ?? FOOD_SEALS[flavour], 0, print);
       }
     }
-    for (let col = 0; col < 5; col++) priceTag(x - 0.43 + col * 0.213, y - 0.010, shelfFront + 0.001, row === 0 ? '¥198' : '¥138');
+    for (let col = 0; col < 8; col += 3) {
+      priceTag(columnX(col), y - 0.010, shelfFront + 0.001, CHILLED_PRICE[kindAt(col)]);
+    }
   });
   glassPanel(x, 0.88, z + 0.334, 1.00, 0.60);
 
@@ -722,10 +882,10 @@ function endcaps(shelf) {
   const d = INTERIOR.gondolaDepth;
   const face = x + w / 2;
   const units = [
-    { run: 'gondola-middle', z: INTERIOR.gondolaZ[1], kind: 'can' },
-    { run: 'gondola-rear', z: INTERIOR.gondolaZ[2], kind: 'bottle' },
+    { run: 'gondola-middle', z: INTERIOR.gondolaZ[1], kind: 'can', colours: ['#916347', '#d2a65c'] },
+    { run: 'gondola-rear', z: INTERIOR.gondolaZ[2], kind: 'bottle', colours: ['#69927e', '#ba9855'] },
   ];
-  for (const { run, z, kind } of units) {
+  for (const { run, z, kind, colours } of units) {
     fixture('endcap-' + kind, run, x, z, w, d);
     box(x, FLOOR_Y + 0.054, z, w, 0.108, d, creamFixture);
     box(x - w / 2 + 0.015, 0.9635, z, 0.03, 0.933, d, creamFixture, world, false);
@@ -735,7 +895,7 @@ function endcaps(shelf) {
       shelf.shade.ribbon([backFace, y + 0.0005, z - d / 2], [backFace, y + 0.0005, z + d / 2], [0.16, 0, 0], 0.71);
       for (let col = 0; col < 2; col++) {
         for (let k = 0; k < 4; k++) {
-          product(kind, x - 0.08 + col * 0.15, y, z - 0.17 + k * 0.115, PRODUCT[(col + k) % PRODUCT.length], Math.PI / 2);
+          product(kind, x - 0.08 + col * 0.15, y, z - 0.17 + k * 0.115, colours[Math.floor(k / 2)], Math.PI / 2);
         }
       }
       priceTag(face + 0.001, y - 0.01, z, '¥118', Math.PI / 2);
