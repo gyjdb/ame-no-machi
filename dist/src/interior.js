@@ -1,5 +1,5 @@
 // interior.js — the store interior: refrigerators, gondolas with endcaps, the window chilled case,
-// the magazine rack and seasonal window stand, the ice-cream freezer, the L
+// the magazine rack and seasonal window stand, the L
 // counter with its appliances, back of house (staff door, locker, cart, clock), baskets and floor
 // marks, the wall lining, the slogan frieze, the ceiling fixtures, and the door-side details (the
 // 24H OPEN sticker and the A-frame on the sidewalk).
@@ -44,7 +44,6 @@ const COLOR = Object.freeze({
   counter: '#98b7a2',
   counterTop: '#eadbbc',
   bench: '#b3c4b0',
-  freezerBasket: '#85a997',
   standWood: '#c0b394',
   locker: '#b2bdac',
   cartBox: '#b9a27c',
@@ -97,8 +96,7 @@ export async function buildInterior(ctx, { roofGroup } = {}) {
     () => windowCase(shelf),
     () => magazineRack(shelf),
     () => seasonalStand(shelf),
-    () => endcaps(shelf),
-    () => freezer(shelf),
+    () => drinksEndcap(shelf),
     () => counter(shelf),
     () => backOfHouse(shelf),
     () => basketsAndFloorMarks(shelf),
@@ -606,16 +604,15 @@ function refrigerator(shelf, { x, kind, title, ink }) {
 }
 
 // Gondolas -----------------------------------------------------------------------------------------
-// Three double-sided gondolas on the L.INTERIOR rows leave 0.75 m aisles: a low front row, a snack row
-// and a taller pantry row. Each section holds one category on every tier, under a promotion pennant.
+// Two short double-sided islands leave a continuous route to the refrigerators around either end.
+// The low snack island at the entrance meets the chilled case; the pantry island has a drinks endcap.
 const GONDOLAS = Object.freeze([
   { name: 'gondola-front', tiers: [0.53, 0.85, 1.17], sections: ['bread', 'candy', 'chips'] },
-  { name: 'gondola-middle', tiers: [0.53, 0.86, 1.19, 1.52], sections: ['chips', 'candy', 'noodles'] },
-  { name: 'gondola-rear', tiers: [0.53, 0.90, 1.27, 1.64], sections: ['toiletry', 'bottle', 'pantry'] },
+  { name: 'gondola-rear', tiers: [0.53, 0.86, 1.19, 1.52], sections: ['toiletry', 'pantry', 'noodles'] },
 ]);
-const GONDOLA_COLS = 20;
+const GONDOLA_COLS = 13;
 const GONDOLA_PITCH = 0.1517;
-const SECTION_COLS = Object.freeze([[0, 6], [7, 13], [14, 19]]);
+const SECTION_COLS = Object.freeze([[0, 3], [4, 7], [8, 12]]);
 const PENNANT_TEXT = Object.freeze(['新商品', 'おすすめ', 'お買い得']);
 const LIP = Object.freeze({ z: 0.252, inner: 0.243 });   // 18 mm price-tag lip at ±0.252
 
@@ -626,7 +623,6 @@ const SHELF_STOCK = Object.freeze({
   chips: { colours: ['#436253', '#d2aa62', '#a86645'], price: '¥158' },
   noodles: { colours: ['#f0dcc0', '#b97a54'], price: '¥198' },
   toiletry: { colours: ['#79a7aa', '#527793'], price: '¥298' },
-  bottle: { colours: ['#89a9a0', '#b98a53'], price: '¥148' },
   pantry: { colours: ['#bb9460', '#83765c'], price: '¥198' },
 });
 const RAMEN = Object.freeze({ body: '#f4e5c6', ink: '#a73c30' });
@@ -695,7 +691,7 @@ function gondola(shelf, { name, tiers, sections }, z) {
   const w = INTERIOR.gondolaW;
   const d = INTERIOR.gondolaDepth;
   const top = tiers.at(-1);
-  const colX = (col) => x - w / 2 + 0.107 + col * GONDOLA_PITCH;
+  const colX = (col) => x + (col - (GONDOLA_COLS - 1) / 2) * GONDOLA_PITCH;
   fixture(name, name, x, z, w, d);
 
   // Base, backboard and end panels.
@@ -722,7 +718,7 @@ function gondola(shelf, { name, tiers, sections }, z) {
         const group = Math.floor(slot / 3);
         const colour = colours[(group + row) % colours.length];
         let print;
-        if (featureTier && name === 'gondola-front' && col >= 16 && col <= 18) print = PACK_PRINT.chips;
+        if (featureTier && kind === 'chips' && group === 0) print = PACK_PRINT.chips;
         if (featureTier && kind === 'candy' && group === 0) print = PACK_PRINT.candy;
         if (slot % 3 === 0) priceTag(colX(col), y - 0.012, z + side * (LIP.z + 0.010), price, facing);
         for (let behind = 0; behind < 2; behind++) {
@@ -730,7 +726,7 @@ function gondola(shelf, { name, tiers, sections }, z) {
           const pz = z + side * rowOffset(kind, behind);
           if (kind === 'noodles' && featureTier) {
             // A low two-high display, stepped down at the aisle end to expose the printed lids.
-            const stack = behind === 1 && col < 17;
+            const stack = behind === 1 && group === 0;
             product(kind, colX(col), y, pz, RAMEN.body, facing, stack ? undefined : RAMEN);
             if (stack) product(kind, colX(col), y + PRODUCT_SIZE.noodles[1] + 0.009, pz, RAMEN.body, facing, RAMEN);
           } else {
@@ -757,12 +753,15 @@ function gondola(shelf, { name, tiers, sections }, z) {
 // Window chilled case ------------------------------------------------------------------------------
 // Open chilled case at the window end of the front gondola row, facing the glass (customers stand
 // between it and the window). Its sign stands free on two posts, so it reads from both sides.
-const CASE = Object.freeze({ x: -0.56, z: -0.475, w: 1.10, d: 0.65, shelves: [0.536, 0.817, 1.098] });
+const islandEndX = INTERIOR.gondolaX + INTERIOR.gondolaW / 2;
+const CASE = Object.freeze({ w: 1.10, d: 0.65, shelves: [0.536, 0.817, 1.098] });
 const CASE_ROWS = Object.freeze(['dessert', 'sandwich', 'rice']);
 
 function windowCase(shelf) {
   const { rand, fixture, product, priceTag, sign } = shelf;
-  const { x, z, w, d } = CASE;
+  const { w, d } = CASE;
+  const x = islandEndX + w / 2;
+  const z = INTERIOR.gondolaZ[0];
   fixture('window-chilled-case', 'gondola-front', x, z, w, d);
   box(x, FLOOR_Y + 0.049, z, w, 0.096, d, white);
   for (const side of [-1, 1]) box(x + side * 0.53, 0.814, z, 0.036, 0.78, d, white, world, false);
@@ -871,70 +870,27 @@ function seasonalStand(shelf) {
   sign(0, signY, 0.080, 0.43, 'やきいも', 'double', 0, g, { bg: '#71354b', color: '#fff0ce' });
 }
 
-// Endcaps ------------------------------------------------------------------------------------------
-// Drink endcaps at the aisle ends of the middle and rear gondolas, facing the main aisle (+x), with a
-// back upright carrying the shelves.
-const ENDCAP = Object.freeze({ x: -1.11, w: 0.30, tiers: [0.52, 0.86, 1.20] });
-
-function endcaps(shelf) {
+// Canned drinks occupy the east end of the pantry island.
+function drinksEndcap(shelf) {
   const { fixture, product, priceTag } = shelf;
-  const { x, w, tiers } = ENDCAP;
+  const w = 0.30;
   const d = INTERIOR.gondolaDepth;
-  const face = x + w / 2;
-  const units = [
-    { run: 'gondola-middle', z: INTERIOR.gondolaZ[1], kind: 'can', colours: ['#916347', '#d2a65c'] },
-    { run: 'gondola-rear', z: INTERIOR.gondolaZ[2], kind: 'bottle', colours: ['#69927e', '#ba9855'] },
-  ];
-  for (const { run, z, kind, colours } of units) {
-    fixture('endcap-' + kind, run, x, z, w, d);
-    box(x, FLOOR_Y + 0.054, z, w, 0.108, d, creamFixture);
-    box(x - w / 2 + 0.015, 0.9635, z, 0.03, 0.933, d, creamFixture, world, false);
-    for (const y of tiers) {
-      box(x, y - 0.014, z, w, 0.028, d, white, world, false);
-      const backFace = x - w / 2 + 0.0305;
-      shelf.shade.ribbon([backFace, y + 0.0005, z - d / 2], [backFace, y + 0.0005, z + d / 2], [0.16, 0, 0], 0.71);
-      for (let col = 0; col < 2; col++) {
-        for (let k = 0; k < 4; k++) {
-          product(kind, x - 0.08 + col * 0.15, y, z - 0.17 + k * 0.115, colours[Math.floor(k / 2)], Math.PI / 2);
-        }
+  const x = islandEndX + w / 2;
+  const z = INTERIOR.gondolaZ[1];
+  fixture('endcap-can', 'gondola-rear', x, z, w, d);
+  box(x, FLOOR_Y + 0.054, z, w, 0.108, d, creamFixture);
+  box(x - w / 2 + 0.015, 0.9635, z, 0.03, 0.933, d, creamFixture, world, false);
+  for (const y of [0.52, 0.86, 1.20]) {
+    box(x, y - 0.014, z, w, 0.028, d, white, world, false);
+    const backFace = x - w / 2 + 0.0305;
+    shelf.shade.ribbon([backFace, y + 0.0005, z - d / 2], [backFace, y + 0.0005, z + d / 2], [0.16, 0, 0], 0.71);
+    for (let depth = 0; depth < 2; depth++) {
+      for (let col = 0; col < 4; col++) {
+        product('can', x - 0.08 + depth * 0.15, y, z - 0.17 + col * 0.115, col < 2 ? '#916347' : '#d2a65c', Math.PI / 2);
       }
-      priceTag(face + 0.001, y - 0.01, z, '¥118', Math.PI / 2);
     }
+    priceTag(x + w / 2 + 0.001, y - 0.01, z, '¥118', Math.PI / 2);
   }
-}
-
-// Ice-cream freezer --------------------------------------------------------------------------------
-// Chest freezer at the back of the main aisle with its long side along z, so 0.75 m stays free to the
-// endcaps, the food fridge and the counter return. Built in local space (+z = front), turned to face
-// the main aisle (+x): label and lid handles on that side.
-function freezer(shelf) {
-  const { fixture, product } = shelf;
-  const chest = fixtureFrame(0.09, -3.01, Math.PI / 2);
-  const g = chest.group;
-  fixture('ice-cream-freezer', 'freezer', 0.09, -3.01, 0.60, 0.74);
-  box(0, FLOOR_Y + 0.05, 0, 0.74, 0.10, 0.60, white, g);
-  for (const side of [-1, 1]) box(side * 0.35, 0.741, 0, 0.038, 0.55, 0.60, white, g);
-  for (const side of [-1, 1]) box(0, 0.741, side * 0.279, 0.70, 0.55, 0.034, white, g, false);
-  box(0, 0.561, 0, 0.66, 0.025, 0.50, fixtureToon(COLOR.freezerBasket), g);
-  for (let i = 0; i < 4; i++) {
-    for (let j = 0; j < 4; j++) {
-      const [wx, wz] = chest.at(-0.25 + i * 0.16, -0.20 + j * 0.13);
-      product('dessert', wx, 0.574, wz, PRODUCT[(i + j) % PRODUCT.length]);
-    }
-  }
-  // Two sliding glass lids in metal frames resting on the rim, each with a handle on its front rail.
-  const rim = 0.741 + 0.275;
-  const lid = { w: 0.34, d: 0.524, rail: 0.015 };
-  for (const side of [-1, 1]) {
-    const cx = side * (lid.w / 2 + 0.005);
-    glassLid(cx, rim + 0.005, 0, lid.w, lid.d, g);
-    for (const end of [-1, 1]) {
-      box(cx, rim + 0.005, end * (lid.d - lid.rail) / 2, lid.w, 0.01, lid.rail, metalFixture, g, false);
-      box(cx + end * (lid.w - lid.rail) / 2, rim + 0.005, 0, lid.rail, 0.01, lid.d - 2 * lid.rail, metalFixture, g, false);
-    }
-    box(cx, rim + 0.0165, (lid.d - lid.rail) / 2, 0.12, 0.013, lid.rail, metalFixture, g, false);
-  }
-  labelPanel(0, 0.82, 0.297, 0.52, 0.12, 'アイス', { ...STYLE.tag, sub: 'ICE CREAM' }, 0, g);
 }
 
 // Counter ------------------------------------------------------------------------------------------
@@ -942,10 +898,11 @@ function freezer(shelf) {
 // the staff stand between the return and the bench (0.78 m).
 const WORKTOP_Y = 1.463;
 const BENCH_Y = 1.443;
+const PAYMENT_Z = -0.96;  // The west counter face serves the sales floor.
 
 function counter(shelf) {
   const { fixture } = shelf;
-  // The front's footprint includes the impulse shelves on its customer face (to z −.545).
+  // The front's footprint includes the impulse shelves on its street-facing side (to z −.545).
   fixture('counter-front', 'counter', 1.92, -0.9275, 1.45, 0.765, false);
   fixture('counter-return', 'counter', 1.385, -1.99, 0.38, 1.35);
   fixture('appliance-bench', 'counter', 2.55, -2.095, 0.39, 1.43);
@@ -973,16 +930,19 @@ function register({ part }) {
   const top = WORKTOP_Y;
   box(1.92, 1.30, -0.611, 1.31, 0.14, 0.018, teal, world, false);
   labelPanel(1.92, 1.30, -0.601, 0.90, 0.10, 'こもれび マート', STYLE.storeName);
+  labelPanel(1.193, 1.30, PAYMENT_Z, 0.38, 0.12, 'レジ', STYLE.storeName, -Math.PI / 2);
 
-  box(1.58, top + 0.0435, -0.94, 0.38, 0.087, 0.29, dark);
-  box(1.565, top + 0.018, -0.72, 0.32, 0.036, 0.151, dark);
+  // A basket lands lengthwise along the west edge. The keys and scanner sit behind it.
+  box(1.37, top + 0.002, -0.86, 0.35, 0.004, 0.45, fixtureToon('#91a699'), world, false);
+  box(1.69, top + 0.0435, -1.005, 0.25, 0.087, 0.26, dark);
+  box(1.71, top + 0.018, -1.216, 0.32, 0.036, 0.151, dark);
   for (let i = 0; i < 5; i++) {
-    for (let j = 0; j < 3; j++) part('box', 1.44 + i * 0.059, top + 0.036, -0.77 + j * 0.045, 0.041, 0.008, 0.03, COLOR.posKeys);
+    for (let j = 0; j < 3; j++) part('box', 1.592 + i * 0.059, top + 0.036, -1.261 + j * 0.045, 0.041, 0.008, 0.03, COLOR.posKeys);
   }
-  rod([1.58, top + 0.087, -1.00], [1.58, 1.79, -1.05], 0.024, metalFixture);
+  rod([1.68, top + 0.087, PAYMENT_Z], [1.65, 1.79, PAYMENT_Z], 0.024, metalFixture);
   const display = new THREE.Group();
-  display.position.set(1.58, 1.835, -1.044);
-  display.rotation.x = -0.15;
+  display.position.set(1.65, 1.835, PAYMENT_Z);
+  display.rotation.set(-0.15, -Math.PI / 2, 0, 'YXZ');
   world.add(display);
   box(0, 0, 0, 0.38, 0.258, 0.051, dark, display);
   labelPanel(0, 0, 0.0265, 0.326, 0.20, '¥ 398', STYLE.display, 0, display);
@@ -991,7 +951,7 @@ function register({ part }) {
   box(1.91, top + 0.064, -1.033, 0.128, 0.008, 0.174, EMIT.scanner, world, false);
   box(1.83, top + 0.0745, -0.81, 0.125, 0.149, 0.14, white);
   box(1.83, top + 0.1575, -0.754, 0.097, 0.017, 0.076, fixtureToon(COLOR.receipt), world, false);
-  box(1.95, top + 0.0135, -0.67, 0.22, 0.027, 0.095, fixtureToon(COLOR.coinTray), world, false);
+  box(1.30, top + 0.0135, -1.20, 0.15, 0.027, 0.18, fixtureToon(COLOR.coinTray), world, false);
 }
 
 // Impulse sweets on the customer face below the name band, and the carrier-bag dispenser.
@@ -1006,9 +966,10 @@ function impulseShelves({ product }) {
       product('candy', 1.754 + i * 0.086, y + 0.0115, -0.574, print?.body ?? PRODUCT[Math.floor(i / 3)], 0, print);
     }
   }
-  box(1.22, 1.16, -0.85, 0.07, 0.32, 0.25, metalFixture);
-  for (let i = 0; i < 6; i++) box(1.185, 1.17, -0.94 + i * 0.033, 0.018, 0.27, 0.027, fixtureToon(COLOR.bagStack), world, false);
-  rod([1.17, 1.29, -0.98], [1.17, 1.29, -0.70], 0.009, metalFixture);
+  // Bags hang on the staff side, below the scanner.
+  box(1.94, 1.16, -1.328, 0.25, 0.32, 0.036, metalFixture);
+  for (let i = 0; i < 6; i++) box(1.855 + i * 0.033, 1.17, -1.351, 0.027, 0.27, 0.014, fixtureToon(COLOR.bagStack), world, false);
+  rod([1.80, 1.29, -1.365], [2.08, 1.29, -1.365], 0.009, metalFixture);
 }
 
 // Fried-food warmer: frame, two shelves of food, front glass, the warm strip (EMIT.warmer), its sign.
@@ -1288,7 +1249,7 @@ function staffDoor() {
 }
 
 function locker({ fixture }) {
-  const x = 0.84;
+  const x = 0.69;
   const z = -4.575;
   fixture('staff-locker', 'back-wall', x, z, 0.43, 0.32);
   box(x, FLOOR_Y + 0.66, z, 0.43, 1.32, 0.32, fixtureToon(COLOR.locker));
@@ -1302,8 +1263,9 @@ function locker({ fixture }) {
 }
 
 function restockingCart({ fixture }) {
-  const x = 1.205;
-  const z = -4.211;   // its deck clears the locker's lower door (front z −4.397) by 4 mm
+  // Park beside the locker along the back wall, outside the locker doors' swing and the staff doorway.
+  const x = 1.16;
+  const z = -4.54;
   const wheelR = 0.046;
   const deckY = FLOOR_Y + 0.107;
   fixture('restocking-cart', 'back-wall', x, z, 0.39, 0.37, false);
@@ -1340,24 +1302,21 @@ function wallClock() {
 }
 
 // Baskets and floor marks ------------------------------------------------------------------------------
-const QUEUE_X = 0.62;
-const QUEUE_Z = Object.freeze([-0.55, -1.15]);
-
 function basketsAndFloorMarks(shelf) {
-  // Nested shopping baskets on a low stand by the door, 0.75 m clear of the counter's impulse shelves.
-  const bx = 2.43;
-  const bz = 0.395;
+  // Baskets at the fixed pane on the entrance's left, within reach before joining the sales floor.
+  const bx = -0.64;
+  const bz = 0.48;
   shelf.fixture('basket-stack', 'baskets', bx, bz, 0.46, 0.38);
   box(bx, FLOOR_Y + 0.027, bz, 0.46, 0.054, 0.38, metalFixture);
   for (let i = 0; i < 4; i++) shoppingBasket(bx, FLOOR_Y + 0.054 + i * 0.068, bz, 0.36 + i * 0.022, 0.27 + i * 0.018);
 
-  // Queue marks read from the queue (facing the register, +z) with a stop line ahead of each, and the
-  // arrow at the queue tail points to the register (IN-02).
-  for (const z of QUEUE_Z) {
-    groundLabel(QUEUE_X, FLOOR_Y + 0.001, z, 0.39, 0.14, 'お待ちください', STYLE.floor, Math.PI);
-    box(QUEUE_X, FLOOR_Y + 0.0035, z + 0.14, 0.40, 0.007, 0.034, fixtureToon(COLOR.queueTape), world, false);
-  }
-  groundLabel(QUEUE_X, FLOOR_Y + 0.001, -1.75, 0.30, 0.47, '↑\nレジ', STYLE.floor, Math.PI);
+  // The line advances towards the door (+z). At the till the shopper turns right (+x) to pay.
+  const queueX = 0.82, waitZ = -1.80;
+  groundLabel(queueX, FLOOR_Y + 0.001, waitZ, 0.43, 0.13, 'お待ちください', STYLE.floor, Math.PI);
+  const tape = fixtureToon(COLOR.queueTape);
+  box(queueX, FLOOR_Y + 0.0035, waitZ + 0.19, 0.42, 0.007, 0.032, tape, world, false);
+  groundLabel(queueX, FLOOR_Y + 0.001, PAYMENT_Z, 0.25, 0.14, 'レジ', STYLE.floor, -Math.PI / 2);
+  box(queueX + 0.19, FLOOR_Y + 0.0035, PAYMENT_Z, 0.032, 0.007, 0.37, tape, world, false);
 }
 
 // Empty basket with hollow walls and a handle.
@@ -1403,7 +1362,7 @@ function sloganFrieze() {
 }
 
 // Ceiling fixtures (IN-04) -------------------------------------------------------------------------
-// Twelve surface-mounted fixtures over the aisle centres, flush under the ceiling, in roofGroup so they
+// Surface-mounted fixtures over the aisle centres, flush under the ceiling, in roofGroup so they
 // fade with it, on BASE (the road reflection sees them). The housings are not outlined (they are flush
 // with the ceiling, and an ink set would be one more roof draw).
 function ceilingFixtures(parent) {

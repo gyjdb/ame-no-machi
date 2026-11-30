@@ -282,6 +282,7 @@ async function boot() {
   await fonts;
   mark('fonts');
   await runBuilds();
+  ctx.interiorFixtures = modules.interior.fixtures;
   kit.flushItems();
   if (DEBUG || FREEZE !== null) recordAssemblies();
   mark('items');
@@ -1490,8 +1491,15 @@ function checks() {
   });
   const fixtures = modules.interior?.fixtures ?? [];
   for (let i = 0; i < fixtures.length; i++) {
+    const a = fixtures[i];
+    // The west ends of the freestanding shelves form the return route along the wall.
+    if (a.name.startsWith('gondola-')) {
+      const gap = a.x0 - L.SHOP.inner.x0;
+      if (gap < CHECKS.aisle - CHECKS.aisleTolerance) {
+        issues.push({ check: 'wallAisle', detail: { shelf: a.name, gap: +gap.toFixed(3) } });
+      }
+    }
     for (let j = i + 1; j < fixtures.length; j++) {
-      const a = fixtures[i];
       const b = fixtures[j];
       const gapX = Math.max(a.x0 - b.x1, b.x0 - a.x1);
       const gapZ = Math.max(a.z0 - b.z1, b.z0 - a.z1);

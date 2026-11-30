@@ -169,12 +169,12 @@ export const L = deepFreeze({
   },
   BUS_STOP: { x: -1.65, z: 1.70 },
   INTERIOR: {
-    gondolaX: -2.90,
-    gondolaW: 3.10,
-    gondolaZ: [-0.58, -1.83, -3.08],
+    gondolaX: -2.70,
+    gondolaW: 2.06,
+    gondolaZ: [-0.98, -2.65],
     gondolaDepth: 0.50,
-    aisleZ: [0.055, -1.205, -2.455, -3.705],
-    fixtureRowsZ: [0.06, -1.205, -2.455, -3.705],
+    aisleZ: [-0.15, -1.815, -3.50],
+    fixtureRowsZ: [-0.15, -1.815, -3.50],
     fixtureX: [-3.35, -1.29, 1.13],
   },
   MASKS: {

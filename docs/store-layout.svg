@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 622" role="img" aria-labelledby="title desc">
+<title id="title">雨の街便利店，改前与改后平面图</title>
+<desc id="desc">同一比例的两幅平面图，入口朝下。原有三排货架与左墙之间仅留 33 厘米，调整后的两排短架留出 1.05 米回道。右侧柜台现在面对通道，入口左手是购物篮。</desc>
+<defs><marker id="tip" markerWidth="6" markerHeight="6" refX="4.8" refY="3" orient="auto"><path d="M0 0 5 3 0 6Z" fill="#246953"/></marker></defs>
+<rect width="1200" height="622" fill="#f6f3e9"/>
+<g font-family="Noto Sans CJK SC, Microsoft YaHei, PingFang SC, sans-serif" fill="#243830">
+<text x="36.0" y="50.0" font-size="32" font-weight="650" fill="#243830" text-anchor="start">雨夜便利店的店内动线</text>
+<text x="36.0" y="78.0" font-size="16" font-weight="400" fill="#53655a" text-anchor="start">同尺度俯视图  ·  入口朝下  ·  店内约 7.57 × 5.48 米</text>
+<path d="M35.0 94.0 L1165.0 94.0" stroke="#b3bdab" stroke-width="1" fill="none"/>
+<text x="36.0" y="126.0" font-size="22" font-weight="650" fill="#243830" text-anchor="start">调整前</text>
+<text x="636.0" y="126.0" font-size="22" font-weight="650" fill="#243830" text-anchor="start">调整后</text>
+<rect x="46.0" y="151.0" width="507.2" height="367.2" fill="#fffdf6" stroke="none" stroke-width="1.4"/>
+<rect x="54.7" y="153.7" width="107.2" height="40.2" fill="#badad6" stroke="#567872" stroke-width="1.4"/>
+<text x="108.3" y="178.8" font-size="13" font-weight="500" fill="#243830" text-anchor="middle">饮料</text>
+<rect x="165.3" y="153.7" width="107.2" height="40.2" fill="#badad6" stroke="#567872" stroke-width="1.4"/>
+<text x="218.9" y="178.8" font-size="13" font-weight="500" fill="#243830" text-anchor="middle">乳品 / 茶</text>
+<rect x="275.8" y="153.7" width="107.2" height="40.2" fill="#badad6" stroke="#567872" stroke-width="1.4"/>
+<text x="329.4" y="178.8" font-size="13" font-weight="500" fill="#243830" text-anchor="middle">鲜食</text>
+<rect x="68.1" y="415.7" width="207.7" height="33.5" fill="#d2ddbd" stroke="#7a856b" stroke-width="1.4"/>
+<text x="172.0" y="437.4" font-size="13" font-weight="500" fill="#243830" text-anchor="middle">商品架</text>
+<rect x="68.1" y="331.9" width="207.7" height="33.5" fill="#d2ddbd" stroke="#7a856b" stroke-width="1.4"/>
+<text x="172.0" y="353.6" font-size="13" font-weight="500" fill="#243830" text-anchor="middle">商品架</text>
+<rect x="68.1" y="248.2" width="207.7" height="33.5" fill="#d2ddbd" stroke="#7a856b" stroke-width="1.4"/>
+<text x="172.0" y="269.9" font-size="13" font-weight="500" fill="#243830" text-anchor="middle">商品架</text>
+<rect x="291.9" y="417.7" width="73.7" height="43.5" fill="#cee1e4" stroke="#5e7c80" stroke-width="1.4"/>
+<text x="328.7" y="444.4" font-size="13" font-weight="500" fill="#243830" text-anchor="middle">鲜食柜</text>
+<rect x="64.1" y="500.7" width="71.0" height="16.1" fill="#e1d9c7" stroke="#8c826d" stroke-width="1.4"/>
+<rect x="222.2" y="502.8" width="32.2" height="14.7" fill="#e1d9c7" stroke="#8c826d" stroke-width="1.4"/>
+<rect x="281.8" y="331.9" width="20.1" height="33.5" fill="#d2ddbd" stroke="#7a856b" stroke-width="1.4"/>
+<rect x="281.8" y="248.2" width="20.1" height="33.5" fill="#d2ddbd" stroke="#7a856b" stroke-width="1.4"/>
+<rect x="352.2" y="244.8" width="40.2" height="49.6" fill="#cee1e4" stroke="#5e7c80" stroke-width="1.4"/>
+<text x="372.3" y="274.6" font-size="12" font-weight="500" fill="#243830" text-anchor="middle">冻柜</text>
+<rect x="446.3" y="383.5" width="97.2" height="51.3" fill="#efcd9b" stroke="#937b57" stroke-width="1.4"/>
+<text x="494.9" y="414.1" font-size="13" font-weight="500" fill="#243830" text-anchor="middle">收银台</text>
+<rect x="446.3" y="292.7" width="25.5" height="90.4" fill="#efcd9b" stroke="#937b57" stroke-width="1.4"/>
+<rect x="524.0" y="283.0" width="26.1" height="95.8" fill="#efcd9b" stroke="#937b57" stroke-width="1.4"/>
+<rect x="408.1" y="154.0" width="28.8" height="21.4" fill="#e1d9c7" stroke="#8c826d" stroke-width="1.4"/>
+<rect x="433.9" y="176.7" width="26.1" height="24.8" fill="#e1d9c7" stroke="#8c826d" stroke-width="1.4"/>
+<rect x="513.7" y="485.0" width="30.8" height="25.5" fill="#e1d9c7" stroke="#8c826d" stroke-width="1.4"/>
+<text x="529.1" y="502.7" font-size="13" font-weight="500" fill="#243830" text-anchor="middle">篮</text>
+<path d="M46.0 151.0 L468.1 151.0" stroke="#46584b" stroke-width="3" fill="none"/>
+<path d="M529.7 151.0 L553.2 151.0" stroke="#46584b" stroke-width="3" fill="none"/>
+<path d="M46.0 151.0 L46.0 518.2" stroke="#46584b" stroke-width="3" fill="none"/>
+<path d="M553.2 151.0 L553.2 518.2" stroke="#46584b" stroke-width="3" fill="none"/>
+<path d="M468.1 151.0 L529.7 151.0" stroke="#a5bdb0" stroke-width="1" fill="none"/>
+<text x="498.9" y="145.0" font-size="12" font-weight="500" fill="#627268" text-anchor="middle">员工门</text>
+<path d="M46.0 518.2 L352.9 518.2" stroke="#46584b" stroke-width="3" fill="none"/>
+<path d="M476.5 518.2 L553.2 518.2" stroke="#46584b" stroke-width="3" fill="none"/>
+<path d="M352.9 518.2 L476.5 518.2" stroke="#a5bdb0" stroke-width="1" fill="none"/>
+<text x="414.7" y="539.2" font-size="14" font-weight="600" fill="#243830" text-anchor="middle">入口</text>
+<circle cx="407.8" cy="434.4" r="18.8" fill="#fbe4d3" stroke="#ae5d3e" stroke-width="2"/>
+<text x="407.8" y="438.4" font-size="12" font-weight="600" fill="#753d2a" text-anchor="middle">候</text>
+<path d="M48.0 264.9 L67.1 264.9" stroke="#196649" stroke-width="2" fill="none"/>
+<path d="M48.0 260.9 L48.0 268.9" stroke="#196649" stroke-width="2" fill="none"/>
+<path d="M67.1 260.9 L67.1 268.9" stroke="#196649" stroke-width="2" fill="none"/>
+<rect x="646.0" y="151.0" width="507.2" height="367.2" fill="#fffdf6" stroke="none" stroke-width="1.4"/>
+<rect x="654.7" y="153.7" width="107.2" height="40.2" fill="#badad6" stroke="#567872" stroke-width="1.4"/>
+<text x="708.3" y="178.8" font-size="13" font-weight="500" fill="#243830" text-anchor="middle">饮料</text>
+<rect x="765.3" y="153.7" width="107.2" height="40.2" fill="#badad6" stroke="#567872" stroke-width="1.4"/>
+<text x="818.9" y="178.8" font-size="13" font-weight="500" fill="#243830" text-anchor="middle">乳品 / 茶</text>
+<rect x="875.8" y="153.7" width="107.2" height="40.2" fill="#badad6" stroke="#567872" stroke-width="1.4"/>
+<text x="929.4" y="178.8" font-size="13" font-weight="500" fill="#243830" text-anchor="middle">鲜食</text>
+<rect x="716.4" y="388.9" width="138.0" height="33.5" fill="#d2ddbd" stroke="#7a856b" stroke-width="1.4"/>
+<text x="785.4" y="410.6" font-size="13" font-weight="500" fill="#243830" text-anchor="middle">商品架</text>
+<rect x="716.4" y="277.0" width="138.0" height="33.5" fill="#d2ddbd" stroke="#7a856b" stroke-width="1.4"/>
+<text x="785.4" y="298.7" font-size="13" font-weight="500" fill="#243830" text-anchor="middle">商品架</text>
+<rect x="854.4" y="383.8" width="73.7" height="43.5" fill="#cee1e4" stroke="#5e7c80" stroke-width="1.4"/>
+<text x="891.2" y="410.6" font-size="13" font-weight="500" fill="#243830" text-anchor="middle">鲜食柜</text>
+<rect x="664.1" y="500.7" width="71.0" height="16.1" fill="#e1d9c7" stroke="#8c826d" stroke-width="1.4"/>
+<rect x="822.2" y="502.8" width="32.2" height="14.7" fill="#e1d9c7" stroke="#8c826d" stroke-width="1.4"/>
+<rect x="854.4" y="277.0" width="20.1" height="33.5" fill="#d2ddbd" stroke="#7a856b" stroke-width="1.4"/>
+<rect x="1046.3" y="383.5" width="97.1" height="51.3" fill="#efcd9b" stroke="#937b57" stroke-width="1.4"/>
+<text x="1094.9" y="414.1" font-size="13" font-weight="500" fill="#243830" text-anchor="middle">收银台</text>
+<rect x="1046.3" y="292.7" width="25.5" height="90.4" fill="#efcd9b" stroke="#937b57" stroke-width="1.4"/>
+<rect x="1124.0" y="283.0" width="26.1" height="95.8" fill="#efcd9b" stroke="#937b57" stroke-width="1.4"/>
+<rect x="998.1" y="154.0" width="28.8" height="21.4" fill="#e1d9c7" stroke="#8c826d" stroke-width="1.4"/>
+<rect x="1030.9" y="154.7" width="26.1" height="24.8" fill="#e1d9c7" stroke="#8c826d" stroke-width="1.4"/>
+<rect x="908.0" y="490.7" width="30.8" height="25.5" fill="#e1d9c7" stroke="#8c826d" stroke-width="1.4"/>
+<text x="923.4" y="508.4" font-size="13" font-weight="500" fill="#243830" text-anchor="middle">篮</text>
+<path d="M646.0 151.0 L1068.1 151.0" stroke="#46584b" stroke-width="3" fill="none"/>
+<path d="M1129.7 151.0 L1153.2 151.0" stroke="#46584b" stroke-width="3" fill="none"/>
+<path d="M646.0 151.0 L646.0 518.2" stroke="#46584b" stroke-width="3" fill="none"/>
+<path d="M1153.2 151.0 L1153.2 518.2" stroke="#46584b" stroke-width="3" fill="none"/>
+<path d="M1068.1 151.0 L1129.7 151.0" stroke="#a5bdb0" stroke-width="1" fill="none"/>
+<text x="1098.9" y="145.0" font-size="12" font-weight="500" fill="#627268" text-anchor="middle">员工门</text>
+<path d="M646.0 518.2 L952.9 518.2" stroke="#46584b" stroke-width="3" fill="none"/>
+<path d="M1076.5 518.2 L1153.2 518.2" stroke="#46584b" stroke-width="3" fill="none"/>
+<path d="M952.9 518.2 L1076.5 518.2" stroke="#a5bdb0" stroke-width="1" fill="none"/>
+<text x="1014.7" y="539.2" font-size="14" font-weight="600" fill="#243830" text-anchor="middle">入口</text>
+<path d="M975.6 513.5 L958.2 465.9 L956.9 352.0 L682.9 352.0 L682.9 237.4 L844.3 237.4" stroke="#246953" fill="none" stroke-width="3.5" stroke-linejoin="round" stroke-dasharray="7 5" marker-end="url(#tip)"/>
+<circle cx="1021.2" cy="406.9" r="18.8" fill="#fbe4d3" stroke="#ae5d3e" stroke-width="2"/>
+<text x="1021.2" y="410.9" font-size="12" font-weight="600" fill="#753d2a" text-anchor="middle">付</text>
+<circle cx="1021.2" cy="350.7" r="18.8" fill="#fbe4d3" stroke="#ae5d3e" stroke-width="2"/>
+<text x="1021.2" y="354.7" font-size="12" font-weight="600" fill="#753d2a" text-anchor="middle">候</text>
+<path d="M648.0 293.7 L715.4 293.7" stroke="#196649" stroke-width="2" fill="none"/>
+<path d="M648.0 289.7 L648.0 297.7" stroke="#196649" stroke-width="2" fill="none"/>
+<path d="M715.4 289.7 L715.4 297.7" stroke="#196649" stroke-width="2" fill="none"/>
+<text x="681.2" y="285.7" font-size="12" font-weight="600" fill="#21553e" text-anchor="middle">1.05 m</text>
+<text x="36.0" y="566.0" font-size="17" font-weight="600" fill="#243830" text-anchor="start">左墙只留 0.33 m，横排尽头需要折返。</text>
+<text x="36.0" y="593.0" font-size="14" font-weight="400" fill="#53655a" text-anchor="start">卧式冻柜占住后排架端，队首紧贴入口主路。</text>
+<text x="636.0" y="566.0" font-size="17" font-weight="600" fill="#243830" text-anchor="start">左侧可以绕行，从任一排走到后墙冷柜。</text>
+<text x="636.0" y="593.0" font-size="14" font-weight="400" fill="#53655a" text-anchor="start">虚线为选货路线示例，付款位与候位靠右侧柜台。</text>
+</g></svg>

@@ -108,17 +108,18 @@
       padding: 4px 7px; border: 1px solid #98b3b155; border-radius: 12px;
       text-align: center; background: #14252dee; color: #fff4dc;
     }
-    #ame-views:not([hidden]) { display: grid; grid-template-columns: repeat(4, 1fr); }
-    @media (max-width: 380px) {
-      #ame-views:not([hidden]) { grid-template-columns: repeat(2, 1fr); }
-    }
+    #ame-views:not([hidden]) { display: flex; flex-wrap: wrap; justify-content: center; }
     #ame-views button {
       min-width: 82px; min-height: 44px; padding: 4px 12px; border: 0; border-radius: 8px;
       background: transparent; color: inherit; font: 600 14px/1.25 var(--ui-font); cursor: pointer;
     }
     #ame-views button:focus-visible { outline: 2px solid #e9f0ce; outline-offset: -3px; }
     #ame-views button:active { background: #fff2; }
-    #ame-views small { grid-column: 1 / -1; margin: 0 4px 5px; color: #c6d4d2; font: 12px/1.4 var(--ui-font); }
+    #ame-views small { flex-basis: 100%; margin: 0 0 5px; color: #c6d4d2; font: 12px/1.4 var(--ui-font); }
+    @media (max-width: 470px) {
+      #ame-views { width: 340px; }
+      #ame-views button { flex: 0 0 33%; min-width: 0; padding: 4px; }
+    }
     #ame-open-views { display: none; }
     @media (pointer: coarse) {
       .is-ready #ame-open-views:not([hidden]) {
@@ -164,7 +165,7 @@
 
   <div id="ame-help" class="ame-sr">
     操作方式：按住拖动可旋转视角；滚轮或双指开合可缩放；右键拖动或双指拖动可平移；双击或轻点两下可聚焦到那一处，点空白处回到全景。
-    触屏轻点一次，或用键盘聚焦画面后按回车，可选择店门口、店内货架、热食台或全景。
+    触屏轻点一次，或用键盘聚焦画面后按回车，可选择店门口、店内货架、热食台、俯瞰布局或全景。
     键盘：方向键旋转，Shift 加方向键平移，加号、减号或 PageUp、PageDown 缩放；
     数字键 1 到 6 切换视角，依次是全景、街角平视、橱窗、俯瞰、背面和店内货架。Home 或 0 回到全景，Esc 停止当前的镜头移动。
   </div>
@@ -175,6 +176,7 @@
     <button type="button" data-view="street">看店门口</button>
     <button type="button" data-view="aisle">看店内</button>
     <button type="button" data-view="window">看热食台</button>
+    <button type="button" data-view="overhead">看布局</button>
     <button type="button" data-view="hero">回到全景</button>
     <small>轻点选视角 · 双击聚焦 · 拖动旋转 · 双指缩放</small>
   </div>
