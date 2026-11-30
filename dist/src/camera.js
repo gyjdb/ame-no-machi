@@ -101,13 +101,15 @@ const FRAMING = {
 // the window close-up stays at the glass to keep the appliances out of the sightline.
 const PRESETS = Object.freeze({
   hero: Object.freeze({ home: true }),
-  street: Object.freeze({ position: [2.4, 1.75, 12.6], target: [-0.6, 1.45, 0.2], fov: 40 }),
+  street: Object.freeze({ position: [-3.30, 1.65, 9.05], target: [-0.52, 1.70, 0.85], fov: 40 }),
   window: Object.freeze({ position: [3.20, 2.38, -1.02], target: [1.48, 1.60, -1.90], fov: 37 }),
   overhead: Object.freeze({ position: [1.2, 17.5, 5.4], target: [-1.0, 1.0, -1.9], fov: 36 }),
   back: Object.freeze({ position: [-6.5, 4.2, -13.5], target: [0.4, 1.6, -5.2], fov: 36 }),
 });
 const PRESET_KEYS = { 1: 'hero', 0: 'hero', Home: 'hero', 2: 'street', 3: 'window', 4: 'overhead', 5: 'back' };
 const PRESET_TALL = { aspect: [0.45, 1.1], referenceAspect: 16 / 9, extraFov: 8, maxPullBack: 1.8 };
+// Keep the poster, doorway and umbrella rack together as a phone turns upright.
+const STREET_TALL = { verticalFov: 54, minHorizontalFov: 42 };
 
 // Flights: T = clamp(base + perRadian·|Δθ| + perLogRadius·|ln(r1/r0)| + perMetre·|Δtarget|, min, max).
 // Long sweeps (a third of a turn and more) arc outwards and upwards mid-flight, so the camera passes
@@ -234,7 +236,7 @@ export function createCameraRig(ctx) {
   // colliders). Between frames camera.position holds the drawn position.
   const desired = camera.position.clone();
   const drawn = camera.position.clone();
-  let frameWindowOnResize = false;
+  let resizePreset = null;
 
   // OrbitControls also calls update() from its own pointer, wheel and touch handlers, between frames,
   // when camera.position holds the drawn (collision-resolved) position. Every update therefore starts
@@ -416,6 +418,12 @@ export function createCameraRig(ctx) {
     if (state.aspect >= PRESET_TALL.aspect[1]) return pose;
     // Tall frame: a wider field of view, then pull back until the 16:9 width is covered again.
     const k = smooth(PRESET_TALL.aspect[0], PRESET_TALL.aspect[1], state.aspect);
+    if (name === 'street') {
+      pose.fov = lerp(STREET_TALL.verticalFov, preset.fov, k);
+      const halfWidth = state.aspect * Math.tan(pose.fov * DEG / 2);
+      pose.radius *= Math.max(1, Math.tan(STREET_TALL.minHorizontalFov * DEG / 2) / halfWidth);
+      return pose;
+    }
     const fov = preset.fov + PRESET_TALL.extraFov * (1 - k);
     pose.fov = fov;
     if (name === 'window') return pose;
@@ -465,7 +473,7 @@ export function createCameraRig(ctx) {
 
   // Any user input: stops a flight, the intro or the drift where they are, and leaves free mode.
   function interrupt() {
-    frameWindowOnResize = false;
+    resizePreset = null;
     state.motion = null;
     state.drift = null;
     state.idleTime = 0;
@@ -487,7 +495,7 @@ export function createCameraRig(ctx) {
     canvas.style.transition = `opacity ${CUT.fadeMs}ms linear`;
     canvas.style.opacity = '0';
     cutTimer = setTimeout(() => {
-      applyPose(frameWindowOnResize ? presetPose('window') : pose);
+      applyPose(resizePreset ? presetPose(resizePreset) : pose);
       snapArm();
       state.pristine = home;
       state.snapCutaway = true;
@@ -504,7 +512,7 @@ export function createCameraRig(ctx) {
     const pose = name ? presetPose(name) : dest.position ? poseFromView(dest.position, dest.target, dest.fov ?? camera.fov) : dest;
     const home = name ? !!PRESETS[name].home : !!opts.home;
     interrupt();
-    frameWindowOnResize = name === 'window';
+    if (name === 'window' || name === 'street') resizePreset = name;
     if (!home) state.pristine = false;
     if (ctx.reducedMotion || opts.instant) {
       if (opts.instant) {
@@ -926,8 +934,8 @@ export function createCameraRig(ctx) {
     const maxDistance = ORBIT.maxDistanceFactor * state.home.radius;
     if (state.free) savedLimits.maxDistance = maxDistance;
     else controls.maxDistance = maxDistance;
-    if (frameWindowOnResize) {
-      const pose = presetPose('window');
+    if (resizePreset) {
+      const pose = presetPose(resizePreset);
       if (state.motion) state.motion.to = pose;
       else {
         applyPose(pose);

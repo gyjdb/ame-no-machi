@@ -1,5 +1,5 @@
 // interior.js — the store interior: refrigerators, gondolas with endcaps, the window chilled case,
-// the magazine rack and seasonal stand (both facing into the store), the ice-cream freezer, the L
+// the magazine rack and seasonal window stand, the ice-cream freezer, the L
 // counter with its appliances, back of house (staff door, locker, cart, clock), baskets and floor
 // marks, the wall lining, the slogan frieze, the ceiling fixtures, and the door-side details (the
 // 24H OPEN sticker and the A-frame on the sidewalk).
@@ -639,8 +639,7 @@ function windowCase(shelf) {
 }
 
 // Window fixtures: magazine rack and seasonal stand ---------------------------------------------------
-// Both stand against the front glazing with their backs to the window, so magazines, products and signs
-// face into the store. They are built in local space with +z as the customer side, then turned by π.
+// The magazines face into the store. The open seasonal stand presents its stock on both sides.
 const MAGAZINES = Object.freeze(['旅', '暮らし', 'COFFEE', '週刊', '本', '食']);
 
 function magazineRack(shelf) {
@@ -667,29 +666,49 @@ function magazineRack(shelf) {
 }
 
 function seasonalStand(shelf) {
-  const { fixture, product, sign } = shelf;
-  const stand = fixtureFrame(-2.29, 0.58, Math.PI);
+  const { fixture, sign } = shelf;
+  const stand = fixtureFrame(-1.91, 0.58, Math.PI);
   const g = stand.group;
   const wood = fixtureToon(COLOR.standWood);
   const baseTop = FLOOR_Y + 0.12;
-  const shelfTops = [0.549, 0.819, 1.089];
-  fixture('seasonal-stand', 'seasonal', -2.29, 0.58, 0.48, 0.22);
+  const shelfTops = [0.549, 0.87, 1.20];
+  fixture('seasonal-stand', 'seasonal', -1.91, 0.58, 0.48, 0.22);
   box(0, baseTop - 0.06, 0, 0.48, 0.12, 0.22, wood, g);
-  // Three shelves on four slim corner posts (the stand stays see-through from the window).
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) rod([sx * 0.228, baseTop, sz * 0.103], [sx * 0.228, shelfTops[2] + 0.011, sz * 0.103], 0.008, metalFixture, g);
   }
   for (const top of shelfTops) {
-    box(0, top - 0.015, 0, 0.48, 0.030, 0.23, white, g, false);
-    for (let i = 0; i < 3; i++) {
-      const [wx, wz] = stand.at(-0.16 + i * 0.16, 0.005);
-      product(top > 0.9 ? 'chips' : 'bread', wx, top, wz, PRODUCT[i + 1], stand.turn);
+    box(0, top - 0.015, 0, 0.48, 0.030, 0.22, wood, g, false);
+    for (const sz of [-1, 1]) {
+      box(0, top + 0.009, sz * 0.105, 0.46, 0.018, 0.01, wood, g, false);
     }
   }
-  // Sign on a post standing on the top shelf; its blank back faces the window.
-  const signY = 1.40;
-  rod([0, shelfTops[2], -0.10], [0, signY + SIGN_H / 2 - 0.01, -0.10], 0.010, metalFixture, g);
-  sign(0, signY, -0.086, 0.50, '秋の新作', 'blank', 0, g);
+  // Whole tubers sit in kraft sleeves; a cut sample on the open top tier faces the window.
+  const turn = (profile, sides) => new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), sides);
+  const whole = turn([[0,-0.081],[0.018,-0.069],[0.033,-0.044],[0.039,-0.006],[0.034,0.033],[0.021,0.060],[0.006,0.076],[0,0.081]], 14);
+  const cut = turn([[0,-0.074],[0.019,-0.058],[0.035,-0.032],[0.044,0.005],[0.043,0.035],[0.037,0.038]], 16);
+  const sleeve = turn([[0,-0.084],[0.025,-0.075],[0.038,-0.044],[0.045,-0.006],[0.044,0.008]], 7);
+  const flesh = new THREE.CircleGeometry(0.0375, 16).rotateX(-Math.PI / 2);
+  const colours = ['#834353', '#9c525b', '#a45f5d'].map(c => toon(c, GLOW.product));
+  const kraft = fixtureToon('#c39867');
+  const yAxis = new THREE.Vector3(0, 1, 0);
+  function potato(x, y, z, angle, isCut = false, shade = 0) {
+    const item = new THREE.Group();
+    item.position.set(x, y, z);
+    item.quaternion.setFromUnitVectors(yAxis, new THREE.Vector3(Math.sin(angle), isCut ? 0.40 : 0.09, -Math.cos(angle)).normalize());
+    g.add(item);
+    mesh(isCut ? cut : whole, colours[shade], 0, 0, 0, item);
+    if (isCut) mesh(flesh, toon('#f5b33f', GLOW.product), 0, 0.038, 0, item);
+    else mesh(sleeve, kraft, 0, 0, 0, item);
+  }
+  for (let i = 0; i < 3; i++) potato(-0.14 + i * 0.14, shelfTops[0] + 0.045, 0, -0.16 + i * 0.15, false, i);
+  potato(-0.105, shelfTops[1] + 0.045, -0.01, 0.21, false, 2);
+  potato( 0.056, shelfTops[1] + 0.045,  0.01, -0.18, false, 0);
+  potato(-0.105, shelfTops[2] + 0.045,  0.01, 0.52, false, 1);
+  potato( 0.090, shelfTops[2] + 0.042, -0.01, -0.34, true, 0);
+  const signY = 1.45;
+  rod([0, shelfTops[2], 0.094], [0, signY + 0.04, 0.094], 0.009, metalFixture, g);
+  sign(0, signY, 0.080, 0.43, 'やきいも', 'double', 0, g, { bg: '#71354b', color: '#fff0ce' });
 }
 
 // Endcaps ------------------------------------------------------------------------------------------
@@ -1258,7 +1277,7 @@ function aFrame(x, z) {
     rod([side, 0, 0.17], [side, 0.70, 0], 0.017, metal, g);
   }
   box(0, 0.45, 0.032, 0.40, 0.49, 0.025, cream, g);
-  const poster = { ...STYLE.poster, sub: 'KOMOREBI', pad: 0.05 };
-  labelPanel(0, 0.47, 0.0455, 0.33, 0.39, '新発売', poster, 0, g);
-  labelPanel(0, 0.47, 0.0185, 0.33, 0.39, '新発売', poster, Math.PI, g);
+  const poster = { ...STYLE.poster, bg: '#71354b', color: '#fff0ce', subColor: '#f3d399', sub: '¥180', size: 0.18, pad: 0.05 };
+  labelPanel(0, 0.47, 0.0455, 0.33, 0.39, 'やきいも', poster, 0, g);
+  labelPanel(0, 0.47, 0.0185, 0.33, 0.39, 'やきいも', poster, Math.PI, g);
 }

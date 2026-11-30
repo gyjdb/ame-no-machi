@@ -275,6 +275,32 @@ function entranceMat() {
   box(x, (WALK_Y + top) / 2, z, x1 - x0, top - WALK_Y, z1 - z0, COLOR.entranceMat);
   const lettering = { color: COLOR.matText, kind: 'ground' };
   groundLabel(x, top + 0.002, z, 1.50, 0.33, 'いらっしゃいませ', lettering);
+  // One wet pair of shoes heading indoors. Each strike stays on a single surface, clear of the track.
+  fittings(() => {
+    solePrint(1.60, top, 1.25, 0.16, 1, false, toon('#274746'));
+    solePrint(1.17, FLOOR_Y, 0.50, 0.30, -1, false, toon('#b7b6a6', GLOW.floor));
+    solePrint(1.20, FLOOR_Y, -0.01, 0.19, 1, true, toon('#cec8b2', GLOW.floor));
+  });
+}
+
+// Heel and curved forefoot lugs with the arch left dry. The last step transfers fewer lugs.
+function solePrint(x, surfaceY, z, turn, foot, faint, material) {
+  const lugs = [];
+  function pad(cx, cy, w, h, tilt) {
+    const s = new THREE.Shape();
+    s.absellipse(foot * cx, cy, w / 2, h / 2, 0, 2 * Math.PI, false, tilt * foot);
+    lugs.push(s);
+  }
+  pad(0.004, -0.072, 0.053, 0.049, 0.14);
+  for (let row = 0; row < 3; row++) {
+    const y = 0.018 + row * 0.024;
+    pad(0.018 - row * 0.002, y, 0.034, 0.015, -0.36);
+    if (!faint || row !== 1) pad(-0.020, y + 0.005, 0.030, 0.014, 0.36);
+  }
+  if (!faint) pad(-0.009, 0.089, 0.053, 0.022, 0.08);
+  const imprint = mesh(new THREE.ShapeGeometry(lugs, 5), material, x, surfaceY + 0.0007, z);
+  imprint.rotation.set(-Math.PI / 2, 0, turn);
+  imprint.castShadow = false;
 }
 
 // Fascia and canopy -------------------------------------------------------------------
@@ -825,8 +851,25 @@ function recyclingBins() {
   }
 }
 
-// Umbrella rack with four folded umbrellas standing tip-down on its tray; the second one is clear vinyl
-// and casts no shadow (a 24 % film would not block the moon).
+// Folded canopy: a fluted, slightly twisted bundle cinched below its loose upper skirt.
+function foldedCanopy() {
+  const profile = [[0, 0], [0.012, 0.035], [0.047, 0.40], [0.037, 0.65],
+    [0.075, 0.89], [0.058, 0.97], [0.014, 1], [0, 1]];
+  const geo = new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), 14);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const a = Math.atan2(pos.getX(i), pos.getZ(i));
+    const outer = Math.round(a * 7 / Math.PI) % 2 === 0;
+    const y = pos.getY(i);
+    const r = Math.hypot(pos.getX(i), pos.getZ(i)) * (outer ? 1 : 0.60);
+    const phi = a + 0.44 * y;
+    pos.setXYZ(i, r * Math.sin(phi), y + (y > 0.85 && y < 1 ? 0.016 * Math.cos(3 * a) : 0), r * Math.cos(phi));
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// Umbrella rack with four folded umbrellas standing tip-down; the pale hooked one is clear vinyl.
 function umbrellaRack() {
   const rack = new THREE.Group();
   rack.position.set(2.37, WALK_Y - 0.02, 1.30);
@@ -841,39 +884,121 @@ function umbrellaRack() {
     rod([-0.34, y, -0.17], [-0.34, y, 0.17], 0.018, metal, rack);
     rod([0.34, y, -0.17], [0.34, y, 0.17], 0.018, metal, rack);
   }
-  const tray = 0.075;
-  for (let i = 0; i < 4; i++) {
-    const x = -0.24 + i * 0.16;
-    const z = i % 2 ? 0.07 : -0.07;
+  const canopy = foldedCanopy();
+  const vinylFilm = new THREE.MeshBasicMaterial({ color: COLOR.vinylUmbrella, transparent: true,
+    opacity: 0.34, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
+  const heights = [0.79, 0.99, 0.85, 0.75];
+  const turns = [0.5, 2.86, -0.25, -1.2];
+  const leans = [-0.10, 0.08, -0.06, 0.04];
+  for (let i = 0; i < heights.length; i++) {
+    const stick = new THREE.Group();
+    stick.position.set(-0.24 + i * 0.16, 0.075, i % 2 ? 0.057 : -0.064);
+    stick.rotation.set(0, turns[i], leans[i]);
+    rack.add(stick);
+    const h = heights[i];
+    const length = h * 0.79;
     const vinyl = i === 1;
-    const fabricMaterial = vinyl
-      ? new THREE.MeshBasicMaterial({ color: COLOR.vinylUmbrella, transparent: true, opacity: 0.24, depthWrite: false, side: THREE.DoubleSide })
-      : toon(COLOR.umbrellas[i]);
-    // Fabric bundle: widest under the handle, tapering to the ferrule on the tray.
-    const fabric = mesh(new THREE.ConeGeometry(0.067, 0.69, 6), fabricMaterial, x, tray + 0.03 + 0.345, z, rack, !vinyl);
-    fabric.rotation.x = Math.PI;
-    fabric.rotation.z = 0.035 * (i - 2);
-    if (vinyl) {
-      fabric.castShadow = false;
-      for (let rib = 0; rib < 6; rib++) {
-        const a = rib * Math.PI / 3;
-        rod([x + Math.cos(a) * 0.056, tray + 0.70, z + Math.sin(a) * 0.056], [x, tray + 0.04, z], 0.0025, metal, rack);
+    const sleeve = mesh(canopy, vinyl ? vinylFilm : toon(COLOR.umbrellas[i]), 0, 0.032, 0, stick);
+    sleeve.scale.y = length;
+    if (vinyl) sleeve.castShadow = false;
+    rod([0, 0, 0], [0, h, 0], vinyl ? 0.008 : 0.007, metal, stick);
+    fittings(() => {
+      const wrapY = 0.032 + length * 0.65;
+      cyl(0, wrapY, 0, 0.039, 0.021, vinyl ? teal : dark, stick, 10);
+      tube([[0, h - 0.014, 0], [0, h + 0.080, 0], [0.025, h + 0.112, 0],
+        [0.076, h + 0.111, 0], [0.100, h + 0.081, 0], [0.100, h + 0.040, 0]],
+        vinyl ? 0.016 : 0.012, vinyl ? whiteExterior : dark, stick, 15);
+      if (vinyl) {
+        // The ribs show through the film; the two pale folds catch the canopy light at different heights.
+        for (const a of [0, 2.1, 4.2]) {
+          rod([0, 0.075, 0], [0.054 * Math.sin(a), 0.032 + length * 0.96, 0.054 * Math.cos(a)], 0.0025, metal, stick);
+        }
+        for (const [rib, firstRing] of [[2, 2], [8, 3]]) {
+          const at = (ring) => {
+            const index = rib * canopy.parameters.points.length + ring;
+            const p = new THREE.Vector3().fromBufferAttribute(canopy.attributes.position, index);
+            return [p.x, 0.032 + p.y * length, p.z];
+          };
+          rod(at(firstRing), at(firstRing + 1), 0.0028, whiteExterior, stick);
+        }
       }
-    }
-    rod([x, tray, z], [x, 1.11, z], 0.012, metal, rack);
-    fittings(() => tube([[x, 1.10, z], [x, 1.20, z], [x + 0.07, 1.22, z], [x + 0.11, 1.16, z], [x + 0.10, 1.12, z]], 0.016, cream, rack, 12));
+    });
   }
 }
 
-// Seasonal posters taped inside the glazing high in the window (up to ~2.5 m), blank backs facing the
-// store; vertical titles (tategaki) suit their portrait format. Their large titles are read from the
-// street, so they take the LABEL_PPM.high density.
+// Posters hang inside the glazing with plain backs. The high-density artwork faces the street.
 function windowPosters() {
   const front = SHOP.glazeZ - 0.004;
   const side = SHOP.glazeX - 0.004;
-  poster(-4.08, 2.15, front, 0, '秋の新作', COLOR.posters[0], 0.52, 0.73);
-  poster(-2.8, 2.14, front, 0, 'おむすび', COLOR.posters[1], 0.50, 0.68);
+  poster(-4.08, 2.15, front, 0, 'おむすび', COLOR.posters[1], 0.50, 0.68);
+  labelPanel(-2.94, 2.04, front, 0.74, 0.87, 'やきいも', {
+    bg: '#f3d399', kind: 'interior', back: 'blank', ppm: LABEL_PPM.high, paint: paintRoastPotato,
+  });
   poster(side, 2.05, -2.90, Math.PI / 2, '挽きたて珈琲', COLOR.posters[2], 0.61, 0.85);
+}
+
+// Flat print colours keep the cut potato and its headline legible across the road.
+function paintRoastPotato(ctx, w, h) {
+  ctx.scale(w / 260, h / 306);
+  const plum = '#71354b', skin = '#9d4b57', gold = '#f5af3e', creamInk = '#fff0ce';
+  ctx.fillStyle = plum;
+  ctx.fillRect(0, 0, 260, 77);
+  ctx.fillStyle = creamInk;
+  ctx.font = '700 54px Komorebi, sans-serif';
+  ctx.fillText('やきいも', 130, 41);
+
+  // The dark skin and a tilted, golden cut face repeat the halved potato on the wooden stand.
+  ctx.save();
+  ctx.translate(136, 177);
+  ctx.rotate(-0.37);
+  ctx.fillStyle = plum;
+  ctx.beginPath();
+  ctx.moveTo(-79, -22);
+  ctx.bezierCurveTo(-53, -46, -7, -40, 36, -36);
+  ctx.bezierCurveTo(69, -35, 88, -17, 106, -22);
+  ctx.bezierCurveTo(93, -4, 75, 24, 32, 32);
+  ctx.bezierCurveTo(-17, 39, -57, 38, -82, 22);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = skin;
+  ctx.beginPath();
+  ctx.moveTo(-60, -27);
+  ctx.bezierCurveTo(-2, -48, 58, -29, 84, -21);
+  ctx.bezierCurveTo(50, -17, -7, -26, -58, -7);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(-72, 0, 22, 36, -0.08, 0, Math.PI * 2);
+  ctx.fillStyle = plum;
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(-73, -1, 17, 30, -0.08, 0, Math.PI * 2);
+  ctx.fillStyle = gold;
+  ctx.fill();
+  ctx.restore();
+
+  ctx.strokeStyle = skin;
+  ctx.lineWidth = 3.5;
+  ctx.lineCap = 'round';
+  for (const [x, y] of [[66, 161], [82, 151]]) {
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.bezierCurveTo(x + 9, y - 14, x - 9, y - 21, x, y - 33);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = plum;
+  ctx.lineWidth = 1.7;
+  ctx.beginPath();
+  ctx.moveTo(18, 251);
+  ctx.lineTo(242, 251);
+  ctx.stroke();
+  ctx.fillStyle = plum;
+  ctx.textAlign = 'left';
+  ctx.font = '700 22px Komorebi, sans-serif';
+  ctx.fillText('秋', 20, 278);
+  ctx.textAlign = 'right';
+  ctx.font = '700 34px Komorebi, sans-serif';
+  ctx.fillText('¥180', 240, 279);
 }
 
 function poster(x, y, z, rotation, text, bg, w, h) {

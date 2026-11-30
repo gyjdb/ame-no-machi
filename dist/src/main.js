@@ -1246,7 +1246,7 @@ function announce(text) {
   live.textContent = text;
 }
 
-// A single touch offers the two close-up navigation actions. The rig distinguishes it from a double-tap.
+// A single touch opens the view chooser. The rig distinguishes it from a double-tap.
 function bindViewChooser() {
   const chooser = document.getElementById('ame-views');
   const opener = document.getElementById('ame-open-views');
