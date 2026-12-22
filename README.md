@@ -1,46 +1,59 @@
 # 雨の街 · Rainy Corner
 
-使用 JavaScript 与 Three.js 制作的雨夜日式便利店微缩场景，可拖拽旋转、滚轮或双指缩放。画面取法江户的立版古（把版画剪下来立成纸剧场）与大正昭和的新版画雨夜：普鲁士蓝的夜色，墨线，晕染，湿路上拉长的灯影，外面留一圈和纸边。打开时会像印版画一样，先印墨线，再印蓝版和色版，最后亮灯。无人物、无界面控件。
+**[走进雨夜的便利店](https://ame-no-machi.ycai0417.chatgpt.site/)**
 
-在线体验：https://ame-no-machi.ycai0417.chatgpt.site
+街角的告示板上贴着一张寻猫启事，找的是一只叫「小春」的三花猫。转一转画面，看看它躲在哪儿避雨。
+
+《雨の街》是用 JavaScript 和 Three.js 搭建的三维微缩场景。它借用了江户时期「立版古」的做法，把一层层版画立起来，搭成纸剧场。开场时，和纸上先浮出墨线，再套印普鲁士蓝的夜色和街景。最后，便利店亮起灯，窗光在积水里拉成长长的倒影。
+
+## 视角与操作
+
+从初始视角**向下拖动画面**，让视线越过屋檐。屋顶会渐渐淡去，露出货架、冷柜和收银台。再往上拖，就能回到街边。
+
+| 操作 | 鼠标或触屏 | 键盘 |
+| --- | --- | --- |
+| 绕着街角旋转 | 左右拖动 | `←` `→` |
+| 调整俯视角度 | 上下拖动 | `↑` `↓` |
+| 拉近或拉远 | 鼠标滚轮或双指缩放 | `+` 或 `=` 拉近，`-` 拉远 |
+| 恢复初始视角 | — | `Home` |
+
+使用键盘前，先点击画面或按 `Tab` 选中它。若系统开启了「减少动态效果」，页面会跳过套印开场，雨景动画也会放慢。
 
 ## 本地运行
 
-安装 Node.js 后，在项目目录执行：
+安装 Node.js，使用支持 WebGL 2 的浏览器。项目已包含 Three.js、附加模块和字体，无需 `npm install`。
 
 ```sh
+git clone https://github.com/gyjdb/ame-no-machi.git
+cd ame-no-machi
 npm run dev
 ```
 
-浏览器打开 http://localhost:4173 。依赖已包含在项目中，无需 npm install。请通过本地服务器运行，不要直接双击 HTML；浏览器需要支持 WebGL。
+用浏览器打开 [http://localhost:4173](http://localhost:4173/)。如果端口已占用，可运行 `npm run dev -- --port 4174`，再访问 [http://localhost:4174](http://localhost:4174/)。
 
-## 源码结构
+[预览脚本](scripts/preview.mjs) 通过 HTTP 提供页面和模块。直接双击 `index.html` 可能导致模块加载失败。
 
-场景
+## 修改与部署
 
-- `dist/index.html`：网页入口、纸边、题签与印章、模块配置。
-- `dist/scene.js`：总装。相机、灯光、时间、画质自适应、键盘操作。
-- `dist/shop.js`：店铺外观、招牌、雨棚、自动门、屋顶、后巷。
-- `dist/interior.js`：货架、商品、冷柜、收银台及室内分区。
-- `dist/street.js`：底座、路面、人行道、护栏、路灯、信号灯、电线杆与电线。
-- `dist/props.js`：自动贩卖机、自行车、邮筒、红枫与盆栽、告示板、三花猫。
-- `dist/town.js`：远处的镇子、山、天空与雾。
-- `dist/water.js`：湿路与积水的倒影。
-- `dist/weather.js`：雨丝、落点水花、屋檐滴水、蒸汽。
+[`dist/`](dist/) 里就是可编辑的源码。修改后刷新预览页即可。发布时，把整个 `dist/` 目录作为静态网站根目录，保留 `vendor/` 下的文件及目录结构，无需构建。
 
-印制
+| 想改什么 | 从这里开始 |
+| --- | --- |
+| 和纸边框、题签、印章与字体加载 | [index.html](dist/index.html) |
+| 镜头、灯光、动画时序、按键与自适应画质 | [scene.js](dist/scene.js) |
+| 便利店外墙、招牌、自动门、屋顶与店内陈设 | [shop.js](dist/shop.js) · [interior.js](dist/interior.js) |
+| 道路、信号灯、贩卖机、告示板与三花猫 | [street.js](dist/street.js) · [props.js](dist/props.js) |
+| 远山、雾、雨丝、屋檐滴水与路面倒影 | [town.js](dist/town.js) · [weather.js](dist/weather.js) · [water.js](dist/water.js) |
+| 调色板、材质、几何合并与文字绘制 | [kit.js](dist/kit.js) |
+| 新版画风格的墨线、辉光、木纹、纸纹与套印开场 | [print.js](dist/print.js) |
 
-- `dist/kit.js`：调色板、统一的“墨”材质、表面纹理、几何与文字工具，以及把零件合并成少数几次绘制的 `bake()`。
-- `dist/print.js`：印刷流程。先算出墨线，再依次做环境遮蔽、辉光、色调、木纹、纸纹和开场。
+### 修改招牌或题签
 
-其他
+项目使用裁剪过的字体。新增文字时，在项目根目录运行 `python scripts/subset-fonts.py`，并检查输出中的 `missing` 列表。
 
-- `dist/vendor/`：Three.js、附加模块、日文字体和第三方许可。
-- `scripts/preview.mjs`：本地静态预览服务器。
-- `scripts/subset-fonts.py`：按场景里用到的文字重新裁剪字体。改过招牌、标签或标题的文字后要运行一次，否则新字会缺字形。需要 Python、fontTools、brotli，以及本机装有思源宋体 CN Heavy 和 Noto Sans SC。
-
-`dist` 包含可直接阅读和修改的源码，无需构建。部署时将其作为静态网站根目录。
+[字体裁剪脚本](scripts/subset-fonts.py) 需要 Python、fontTools、Brotli，以及思源宋体 CN Heavy 和 Noto Sans SC 可变字体。脚本默认使用 Windows 字体路径，其他环境需先调整 `SERIF` 和 `SANS`。
 
 ## 第三方许可
 
-Three.js 及其附加模块使用 MIT 许可，见 `dist/vendor/THREE-LICENSE.txt`。三个字体文件（Noto Sans JP、思源宋体与 Noto Sans SC 的裁剪版）均为 SIL OFL 1.1，见 `dist/vendor/FONT-LICENSE.txt`。
+- Three.js 及附加模块使用 [MIT 许可](dist/vendor/THREE-LICENSE.txt)。
+- Noto Sans JP、Noto Sans SC 和思源宋体的字体子集使用 [SIL Open Font License 1.1](dist/vendor/FONT-LICENSE.txt)。
