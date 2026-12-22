@@ -1,6 +1,6 @@
 # 雨の街 · Rainy Corner
 
-**[走进雨夜的便利店](https://ame-no-machi.ycai0417.chatgpt.site/)**
+**[走进雨夜的便利店](https://ame-no-machi.pairwise.chatgpt.site/)**
 
 街角的告示板上贴着一张寻猫启事，找的是一只叫「小春」的三花猫。转一转画面，看看它躲在哪儿避雨。
 
