@@ -1,4 +1,9 @@
-Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'
+komorebi-jp.ttf        subset of Noto Sans JP Bold
+komorebi-extra.woff2   "Komorebi Extra", subset of Noto Sans SC at weight 700
+ame-mincho.woff2       "Ame Mincho", subset of Source Han Serif CN Heavy
+
+Copyright 2017 Adobe Systems Incorporated (http://www.adobe.com/), with Reserved Font Name 'Source'  [ame-mincho.woff2]
+Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'  [komorebi-jp.ttf, komorebi-extra.woff2]
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

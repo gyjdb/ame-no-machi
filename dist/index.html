@@ -1,1 +1,44 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=5"><meta name="theme-color" content="#131c2c"><title>雨の街 · Rainy Corner</title><meta name="description" content="一座可以自由旋转、缩放的雨夜便利店微缩世界。"><style>@font-face{font-family:Komorebi;src:url("./vendor/komorebi-jp.ttf");font-weight:500 700;font-display:swap}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#131c2c}canvas{display:block;width:100%;height:100%;touch-action:none;outline:none;cursor:grab}canvas:active{cursor:grabbing}</style></head><body><script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/addons/"}}</script><script type="module" src="./scene.js"></script></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=5,viewport-fit=cover">
+<meta name="theme-color" content="#e6d9bd">
+<title>雨の街 · Rainy Corner</title>
+<meta name="description" content="一座可以自由旋转、缩放的雨夜便利店微缩世界，以立版古与新版画的方式印成。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='2' width='28' height='28' rx='4' fill='%23b93f2b'/%3E%3Cpath d='M8 9h16M16 9v15M9 13.5v10M9 13.5h14v10M12 17l1 1.6M12 20.4l1 1.6M19 17l1 1.6M19 20.4l1 1.6' fill='none' stroke='%23f6ead0' stroke-width='1.9' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+@font-face{font-family:Komorebi;src:url("./vendor/komorebi-jp.ttf");font-weight:500 700;font-display:swap}
+@font-face{font-family:KomorebiExtra;src:url("./vendor/komorebi-extra.woff2") format("woff2");font-weight:500 700;font-display:swap}
+@font-face{font-family:AmeMincho;src:url("./vendor/ame-mincho.woff2") format("woff2");font-weight:700 900;font-display:swap}
+:root{--margin:clamp(10px,2.1vmin,24px);--paper:#e6d9bd;--sumi:#14233a;--shu:#b93f2b}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:var(--paper)}
+/* The sheet: the picture is printed inside a margin of bare paper, with a cut key-line around it. */
+#stage{position:fixed;inset:var(--margin);background:#ecdfc4;box-shadow:0 0 0 1px var(--sumi)}
+canvas{display:block;width:100%;height:100%;touch-action:none;outline:none;cursor:grab}
+canvas:active{cursor:grabbing}
+canvas:focus-visible{box-shadow:0 0 0 3px var(--shu)}
+/* Title slip and seal, as a publisher would set them. Not a control. */
+.slip{position:absolute;top:clamp(16px,3.6vmin,40px);right:clamp(16px,3.6vmin,40px);display:flex;flex-direction:column;align-items:center;gap:clamp(8px,1.3vmin,14px);pointer-events:none;user-select:none;opacity:0;transition:opacity 1.4s ease-out}
+.printed .slip{opacity:1}
+.slip h1{margin:0;padding:.62em .3em .7em .34em;writing-mode:vertical-rl;font:900 clamp(19px,3.1vmin,33px)/1 AmeMincho,"Source Han Serif",serif;letter-spacing:.2em;text-indent:.1em;color:#f8ecd2;background:linear-gradient(#a83524 0%,#bd4530 38%,#cf6a4a 100%);box-shadow:0 0 0 1px #f3e6cb99,0 0 0 2.5px #0c162699}
+.slip svg{width:clamp(21px,3vmin,32px);height:auto;display:block}
+/* On a squarish sheet the right-hand pole stands where the slip would hang. */
+@media (min-aspect-ratio:4/5) and (max-aspect-ratio:5/4){.slip{right:auto;left:clamp(16px,3.6vmin,40px)}}
+@media (prefers-reduced-motion:reduce){.slip{transition:none}}
+.sorry{display:none;position:absolute;inset:0;margin:auto;width:max-content;height:max-content;max-width:80%;font:700 17px/2 Komorebi,"Noto Sans SC",sans-serif;color:var(--sumi);text-align:center}
+.no-webgl .sorry{display:block}
+</style>
+</head>
+<body>
+<main id="stage">
+<header class="slip" lang="ja">
+<h1>雨の街</h1>
+<svg viewBox="0 0 40 40" aria-hidden="true"><path fill="#b93f2b" d="M3.2 1.6 37 1l1.8 1.9L39 37.2 37.1 39 2.7 38.6 1 36.8 1.4 3.4z"/><path fill="none" stroke="#f8ecd2" stroke-width="2.5" stroke-linecap="square" d="M20 6v28M8 14h24M20 15c-3 6-7 10-12 13M20 15c3 6 7 10 12 13"/></svg>
+</header>
+<p class="sorry">这幅画需要浏览器支持 WebGL 才能印出来。<br>请换用新版 Chrome、Edge、Safari 或 Firefox。</p>
+</main>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/addons/"}}</script>
+<script type="module" src="./scene.js"></script>
+</body>
+</html>
