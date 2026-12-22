@@ -1,6 +1,7 @@
 // The block-cutter's kit: one shared "printed paper" material, geometry helpers,
 // a label atlas, and the baker that folds thousands of little parts into a few draws.
 import * as THREE from 'three';
+import { LIGHT } from './light.js';
 
 // 色 — the pigments. Everything in the print is mixed from these.
 export const INK = {
@@ -19,12 +20,23 @@ float vnoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
 float fbm(vec2 p){float a=.5,s=0.;for(int i=0;i<4;i++){s+=a*vnoise(p);p=mat2(1.6,1.2,-1.2,1.6)*p+7.3;a*=.5;}return s;}
 `;
 export const GLSL_NOISE = NOISE;
+export const RAIN = 3; // layer: drawn over the finished sheet
+/** For lines drawn over the sheet: hide what stands behind the set, and mix colour as the print does. */
+export const OVER = /* glsl */`uniform sampler2D tDepth;uniform vec2 uSheet;uniform float uPress;
+bool behind(){return gl_FragCoord.z>texture2D(tDepth,gl_FragCoord.xy/uSheet).r+3e-6;}
+vec3 inked(vec3 c){c*=1.42;float L=max(c.r,max(c.g,c.b)),T=1.-exp(-L*1.32);T=mix(T,T*T*(3.-2.*T),.42);return pow(max(c*T/max(L,1e-4),vec3(0.)),vec3(1./2.2));}
+float laid(float a){return pow(clamp(a,0.,1.),.72)*smoothstep(.62,.86,uPress);}`;
 // The big shared material reads the same lattice from a texture: identical pattern, but a fraction
 // of the shader code, which matters because some drivers take seconds to compile it otherwise.
-const NOISE_LOOKUP = /* glsl */`uniform sampler2D uNoise;
+export const NOISE_LOOKUP = /* glsl */`uniform sampler2D uNoise;
 ${NOISE.slice(0, NOISE.indexOf('float vnoise'))}
 float vnoise(vec2 p){vec2 i=floor(p),f=p-i;f=f*f*(3.-2.*f);return textureLod(uNoise,(i+f+.5)/256.,0.).r;}
 ${NOISE.slice(NOISE.indexOf('float fbm'))}`;
+/** Wires and thin pipes never print narrower than a line of the block, or they would break into dots. */
+export const THICKEN = /* glsl */`if(aAtlas.x<0.&&aAtlas.y>0.)mv.xyz+=normalize(mat3(modelViewMatrix)*normal)*max(0.,-mv.z*uHair-aAtlas.y);`;
+/** Has this spot of the roof worn away yet? Both plates must agree on it. */
+export const ROOF_WEAR = /* glsl */`
+bool roofWorn(vec3 p){return vnoise(vec2(p.x*2.1,p.z*31.))*.55+h21(floor(gl_FragCoord.xy*.5))*.45>uRoof*1.02;}`;
 function noiseTexture() {
   const N = 256, data = new Uint16Array(N * N), fr = x => x - Math.floor(x);
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
@@ -69,101 +81,76 @@ export function createKit() {
     uLampPos: { value: new THREE.Vector3(4.5, 5.0, 4.83) }, uLampColor: { value: new THREE.Color('#ffc987') },
     uShop: { value: new THREE.Color('#ffe9c8') }, uShopPower: { value: 1.12 },
     uSky: { value: new THREE.Color('#3f7096') }, uMist: { value: new THREE.Color('#1d3f5e') },
-    uWet: { value: 1 },
+    uHair: { value: 0 }, uTurn: { value: 0 }, uBias: { value: -.6 }, // which pull this is; how crisp labels are read
+    // What the rain needs to know of the finished sheet: depth, size in pixels, and how far the printing has got.
+    tDepth: { value: null }, uSheet: { value: new THREE.Vector2(1600, 900) }, uPress: { value: 1 },
   };
 
   // ---------------------------------------------------------------- material
-  const vertexHead = /* glsl */`
-attribute vec4 aData;attribute vec2 aAtlas;
-varying vec3 vWP;varying vec3 vWN;varying vec4 vData;varying vec2 vAt;`;
-  const vertexBody = /* glsl */`
- vWP=(modelMatrix*vec4(transformed,1.)).xyz;vWN=normalize(mat3(modelMatrix)*normal);
- vData=aData;vAt=aAtlas;`;
-  const fragmentHead = () => /* glsl */`
-uniform float uTime,uRoof,uShopPower,uWet;uniform sampler2D uAtlas;
-uniform vec3 uLampPos,uLampColor,uShop,uSky,uMist;
-varying vec3 vWP;varying vec3 vWN;varying vec4 vData;varying vec2 vAt;
-${NOISE_LOOKUP}
+  const inkVertex = /* glsl */`
+attribute vec4 aData;attribute vec2 aAtlas;uniform float uHair;
+varying vec3 vWP,vWN,vInk;varying vec4 vData;varying vec2 vAt;
+void main(){vWP=(modelMatrix*vec4(position,1.)).xyz;vWN=mat3(modelMatrix)*normal;vInk=color;vData=aData;vAt=aAtlas;
+ vec4 mv=modelViewMatrix*vec4(position,1.);${THICKEN}gl_Position=projectionMatrix*mv;}`;
+  // Which surface: found by halving, so none is far away.
+  const choose = (a, b) => a === b ? `surf${a}(c,glow,s);` : `if(id<${(a + b >> 1)}.5){${choose(a, a + b >> 1)}}else{${choose((a + b >> 1) + 1, b)}}`;
+  const inkFragment = () => /* glsl */`
+uniform float uTime,uRoof,uShopPower,uTurn,uBias;uniform sampler2D uAtlas;uniform vec3 uShop,uSky,uMist;
+varying vec3 vWP,vWN,vInk;varying vec4 vData;varying vec2 vAt;
+${NOISE_LOOKUP}${ROOF_WEAR}
 struct Surf{vec3 p;vec3 n;vec2 q;float d;float fine;};
 ${surfaces.map((s, i) => `void surf${i}(inout vec3 c,inout float glow,in Surf s){${s.glsl}}`).join('\n')}
 void applySurface(float id,inout vec3 c,inout float glow,in Surf s){
-${surfaces.map((s, i) => `${i ? 'else ' : ''}if(id<${i}.5)surf${i}(c,glow,s);`).join('\n')}
+${choose(0, surfaces.length - 1)}
 }
-// Bokashi: light is laid down in two soft-edged washes rather than a hard ramp.
-float bokashi(float d){return .58*smoothstep(-.06,.30,d)+.42*smoothstep(.34,.92,d);}
-float shopInside(vec3 p){vec3 a=smoothstep(vec3(-4.80,.30,-4.80),vec3(-4.76,.36,-4.74),p),b=1.-smoothstep(vec3(2.80,3.78,.68),vec3(2.90,3.86,.80),p);
+${LIGHT}
+float shopInside(vec3 p){vec3 a=smoothstep(vec3(-4.80,.30,-4.92),vec3(-4.76,.36,-4.88),p),b=1.-smoothstep(vec3(2.86,3.78,.68),vec3(2.92,3.86,.80),p);
  return a.x*a.y*a.z*b.x*b.y*b.z;}
-float underRoof(vec3 p){return step(-5.05,p.x)*step(p.x,3.35)*step(-5.0,p.z)*step(p.z,1.60)*step(p.y,3.36);}`;
-  const lambert = /* glsl */`
-varying vec3 vViewPosition;
-struct LambertMaterial{vec3 diffuseColor;float specularStrength;};
-void RE_Direct_Lambert(const in IncidentLight directLight,const in vec3 geometryPosition,const in vec3 geometryNormal,const in vec3 geometryViewDir,const in vec3 geometryClearcoatNormal,const in LambertMaterial material,inout ReflectedLight reflectedLight){
- reflectedLight.directDiffuse+=bokashi(dot(geometryNormal,directLight.direction))*directLight.color*BRDF_Lambert(material.diffuseColor);}
-void RE_IndirectDiffuse_Lambert(const in vec3 irradiance,const in vec3 geometryPosition,const in vec3 geometryNormal,const in vec3 geometryViewDir,const in vec3 geometryClearcoatNormal,const in LambertMaterial material,inout ReflectedLight reflectedLight){
- reflectedLight.indirectDiffuse+=irradiance*BRDF_Lambert(material.diffuseColor);}
-#define RE_Direct RE_Direct_Lambert
-#define RE_IndirectDiffuse RE_IndirectDiffuse_Lambert`;
+float underRoof(vec3 p){return step(-5.05,p.x)*step(p.x,3.35)*step(-5.0,p.z)*step(p.z,1.60)*step(p.y,3.36);}
+void main(){
+ if(vData.z>1.5&&uRoof<.995&&roofWorn(vWP))discard;
+ vec4 ink=vec4(vInk,1.);float glow=vData.x;vec3 V=cameraPosition-vWP;
+ Surf srf;srf.p=vWP;srf.n=normalize(vWN)*(gl_FrontFacing?1.:-1.);srf.d=length(V);srf.fine=1.-smoothstep(12.,30.,srf.d);V/=srf.d;
+ vec3 n=srf.n,an=abs(n);srf.q=an.y>.7?vWP.xz:(an.x>an.z?vec2(vWP.z,vWP.y):vec2(vWP.x,vWP.y));
+ vec4 inkTex=texture2D(uAtlas,vAt,uBias);if(vAt.x>0.)ink*=inkTex;
+ applySurface(vData.y,ink.rgb,glow,srf);
+ vec3 base=ink.rgb,col=vec3(0.);float in01=shopInside(vWP);
+ if(in01<.999){
+  vec3 lit=lightAt(vWP,n)*(1.-.9*smoothstep(.55,.85,glow)*step(3.4,vWP.y)); // the lit sign needs no street lamp
+  col=base*lit*.3183;
+  // Rain film: skyward faces pick up cool sky, and long amber smears from the lit windows.
+  float wet=(1.-in01)*(1.-.75*underRoof(vWP)),up=smoothstep(.55,.95,n.y);
+  if(wet>.01&&up>.01){
+   float fr=pow(1.-clamp(dot(V,n),0.,1.),3.),road=smoothstep(.075,.055,vWP.y);
+   col+=uSky*(.030+.24*fr)*smoothstep(.05,1.1,lit.b)*up*wet*(1.-road)*(.75+.35*vnoise(vWP.xz*1.1));
+   vec2 away=normalize(V.xz+1e-4),lay=vec2(dot(vWP.xz,vec2(-away.y,away.x))*2.2,dot(vWP.xz,away)*15.);
+   vec3 wn=normalize(vec3(0.,1.,0.)+vec3(away.x,0.,away.y)*(vnoise(lay)-.5)*.20),R=reflect(-V,wn); // cut in level strokes, like the road's
+   float tz=(.80-vWP.z)/min(R.z,-1e-3);vec3 hz=vWP+R*tz;
+   float inz=step(R.z,-1e-3)*step(0.,tz)*smoothstep(-5.0,-4.5,hz.x)*(1.-smoothstep(2.5,3.1,hz.x))*smoothstep(.2,.7,hz.y)*(1.-smoothstep(3.0,4.3,hz.y));
+   float tx=(2.92-vWP.x)/min(R.x,-1e-3);vec3 hx=vWP+R*tx;
+   float inx=step(R.x,-1e-3)*step(0.,tx)*smoothstep(-3.9,-3.4,hx.z)*(1.-smoothstep(.4,.9,hx.z))*smoothstep(.2,.7,hx.y)*(1.-smoothstep(3.0,4.3,hx.y));
+   col+=uShop*(inz+inx)*(.02+.95*fr)*up*(1.-road);
+  }
+  // Outdoors, lit pigment never outshines its paper, so nothing but a lamp can bloom.
+  float L=max(col.r,max(col.g,col.b));if(L>.8)col*=(.8+.2*(1.-exp(-(L-.8)/.2)))/L;
+ }
+ // The shop is a paper lantern: its light is painted in by position, so none leaks out.
+ if(in01>.001){
+  float up=n.y;vec3 E=uShop*(.92+.46*smoothstep(-.1,1.,up)+.26*smoothstep(.2,1.,n.z)-.38*smoothstep(0.,1.,-up));
+  E*=mix(.62,1.,smoothstep(.35,1.7,vWP.y));E*=1.-.20*smoothstep(1.6,3.9,length((vWP.xz-vec2(-1.,-2.))*vec2(.72,1.)));
+  E=mix(E,E*vec3(1.05,.93,.76),smoothstep(1.9,.4,vWP.y)*.55);
+  // On the floor, everything that stands there keeps its shadow; the ink in it is violet, not black.
+  if(up>.6&&vWP.y<.46){vec2 uv=(vWP.xz+7.)/14.;float g=dot(texture2D(tGround,uv).rgb,vec3(.3,.5,.2)),o=texture2D(tSky,uv).r;E*=mix(vec3(.50,.45,.58),vec3(1.12,1.09,1.02),smoothstep(.15,3.4,g)*mix(.72,1.,smoothstep(0.,.10,o)));}
+  col=mix(col,base*E*uShopPower,in01*.92);
+ }
+ col+=base*glow;
+ col=mix(col,uMist*.30,smoothstep(-1.5,-3.2,vWP.y));
+ gl_FragColor=vec4(col,ink.a);}`;
 
   // Opaque parts and decals differ only in blend state, so both run the same compiled program
   // (NoBlending instead of an "opaque" material keeps three.js from specialising it).
-  function makeMaterial(decal = false) {
-    const m = new THREE.MeshLambertMaterial({ color: '#ffffff', vertexColors: true, blending: decal ? THREE.NormalBlending : THREE.NoBlending });
-    if (decal) { m.transparent = true; m.depthWrite = false; m.polygonOffset = true; m.polygonOffsetFactor = -1; }
-    m.customProgramCacheKey = () => 'ink';
-    m.onBeforeCompile = shader => {
-      Object.assign(shader.uniforms, uniforms);
-      shader.vertexShader = shader.vertexShader.replace('void main() {', vertexHead + '\nvoid main() {')
-        .replace('#include <project_vertex>', '#include <project_vertex>\n' + vertexBody);
-      shader.fragmentShader = shader.fragmentShader
-        .replace('#include <lights_lambert_pars_fragment>', lambert)
-        .replace('#include <common>', '#include <common>\n' + fragmentHead())
-        .replace('#include <color_fragment>', /* glsl */`
- if(vData.z>1.5&&uRoof<.995){float grain=vnoise(vec2(vWP.x*2.1,vWP.z*31.))*.55+h21(floor(gl_FragCoord.xy*.5))*.45;if(grain>uRoof*1.02)discard;}
- #include <color_fragment>
- float inkGlow=vData.x;
- Surf srf;srf.p=vWP;srf.n=normalize(vWN)*(gl_FrontFacing?1.:-1.);srf.d=length(vViewPosition);srf.fine=1.-smoothstep(12.,30.,srf.d);
- vec3 an=abs(srf.n);srf.q=an.y>.7?vWP.xz:(an.x>an.z?vec2(vWP.z,vWP.y):vec2(vWP.x,vWP.y));
- vec4 inkTex=texture2D(uAtlas,vAt);
- if(vAt.x>0.){diffuseColor.rgb*=inkTex.rgb;diffuseColor.a*=inkTex.a;}
- applySurface(vData.y,diffuseColor.rgb,inkGlow,srf);`)
-        .replace('#include <envmap_fragment>', /* glsl */`
- {
-  vec3 base=diffuseColor.rgb;float in01=shopInside(vWP);
-  // The shop is a paper lantern: its light is painted in by position, so none leaks out.
-  if(in01>.001){
-   float up=srf.n.y;vec3 E=uShop*(.92+.46*smoothstep(-.1,1.,up)+.26*smoothstep(.2,1.,srf.n.z)-.38*smoothstep(0.,1.,-up));
-   E*=mix(.62,1.,smoothstep(.35,1.7,vWP.y));E*=1.-.20*smoothstep(1.6,3.9,length((vWP.xz-vec2(-1.,-2.))*vec2(.72,1.)));
-   E=mix(E,E*vec3(1.05,.93,.76),smoothstep(1.9,.4,vWP.y)*.55);
-   outgoingLight=mix(outgoingLight,base*E*uShopPower,in01*.92);
-  }
-  // Rain film: skyward faces pick up cool sky, and long amber smears from the lit windows.
-  float open=(1.-in01)*(1.-.75*underRoof(vWP))*uWet;
-  if(open>.01){
-   vec3 V=normalize(cameraPosition-vWP);float up=smoothstep(.55,.95,srf.n.y);
-   float fr=pow(1.-saturate(dot(V,srf.n)),3.);
-   float road=smoothstep(.075,.055,vWP.y);
-   outgoingLight+=uSky*(.030+.24*fr)*up*open*(1.-road)*(.75+.35*vnoise(vWP.xz*1.1));
-   if(up>.01){
-    vec3 wn=normalize(vec3((vnoise(vWP.xz*9.)-.5)*.10,1.,(vnoise(vWP.xz*7.+3.)-.5)*.22));vec3 R=reflect(-V,wn);
-    float tz=(.80-vWP.z)/min(R.z,-1e-3);vec3 hz=vWP+R*tz;
-    float inz=step(R.z,-1e-3)*step(0.,tz)*smoothstep(-5.0,-4.5,hz.x)*(1.-smoothstep(2.5,3.1,hz.x))*smoothstep(.2,.7,hz.y)*(1.-smoothstep(3.0,4.3,hz.y));
-    float tx=(2.92-vWP.x)/min(R.x,-1e-3);vec3 hx=vWP+R*tx;
-    float inx=step(R.x,-1e-3)*step(0.,tx)*smoothstep(-3.9,-3.4,hx.z)*(1.-smoothstep(.4,.9,hx.z))*smoothstep(.2,.7,hx.y)*(1.-smoothstep(3.0,4.3,hx.y));
-    outgoingLight+=uShop*(inz+inx)*(.10+.75*fr)*up*uWet*(1.-road)*(.6+.6*vnoise(vec2(vWP.x*14.,vWP.z*2.)));
-   }
-  }
-  // The windows warm the paving at their feet; display cases would otherwise keep the spots off it.
-  float wf=smoothstep(-5.3,-4.2,vWP.x)*(1.-smoothstep(2.4,3.8,vWP.x))*step(.85,vWP.z)*exp(-max(vWP.z-.9,0.)*.55),ws=smoothstep(-4.4,-3.2,vWP.z)*(1.-smoothstep(.4,1.5,vWP.z))*step(2.93,vWP.x)*exp(-max(vWP.x-2.95,0.)*.6);
-  outgoingLight+=base*vec3(1.,.64,.30)*smoothstep(.3,.95,srf.n.y)*(wf+ws)*.55*(1.-in01)*step(vWP.y,1.2);
-  // Outdoors, lit pigment never outshines its paper, so nothing but a lamp can bloom.
-  float L=max(outgoingLight.r,max(outgoingLight.g,outgoingLight.b));outgoingLight*=mix(L>.8?(.8+.2*(1.-exp(-(L-.8)/.2)))/L:1.,1.,in01);
-  outgoingLight+=base*inkGlow;
-  outgoingLight=mix(outgoingLight,uMist*.30,smoothstep(-1.5,-3.2,vWP.y));
- }`);
-    };
-    return m;
-  }
-  const inkMaterial = makeMaterial(), decalMaterial = makeMaterial(true);
+  const inkMaterial = new THREE.ShaderMaterial({ vertexColors: true, uniforms, blending: THREE.NoBlending });
+  const decalMaterial = new THREE.ShaderMaterial({ vertexColors: true, uniforms, transparent: true, depthWrite: false });
 
   // Descriptors stand in for materials until bake(); they carry pigment, not GPU state.
   const descs = new Map();
@@ -225,7 +212,7 @@ void RE_IndirectDiffuse_Lambert(const in vec3 irradiance,const in vec3 geometryP
   function mesh(geo, material, x, y, z, parent = world, ink = .4) {
     if (ink === true) ink = 1; else if (ink === false) ink = .4;
     const d = asDesc(material), m = new THREE.Mesh(geo, d.ink ? placeholder : d);
-    m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; parent.add(m);
+    m.position.set(x, y, z); m.castShadow = true; parent.add(m);
     if (d.ink) m.userData.desc = d;
     m.userData.ink = ink;
     return m;
@@ -248,9 +235,10 @@ void RE_IndirectDiffuse_Lambert(const in vec3 irradiance,const in vec3 geometryP
   function cyl(x, y, z, r, h, material, parent = world, n = 16, ink = true) {
     return mesh(new THREE.CylinderGeometry(r, r, h, n), material, x, y, z, parent, ink);
   }
+  const hair = (m, r) => { if (r < .02) m.userData.hair = r; return m; };
   function tube(points, r, material, parent = world, segments = 24, ink = .6) {
     const curve = new THREE.CatmullRomCurve3(points.map(p => new THREE.Vector3(...p)));
-    return mesh(new THREE.TubeGeometry(curve, segments, r, 7, false), material, 0, 0, 0, parent, ink);
+    return hair(mesh(new THREE.TubeGeometry(curve, segments, r, 7, false), material, 0, 0, 0, parent, ink), r);
   }
   /** Pipe that runs straight between points with small rounded elbows (no spline wobble). */
   function pipe(points, r, material, parent = world, bend = .12, ink = .6) {
@@ -263,7 +251,7 @@ void RE_IndirectDiffuse_Lambert(const in vec3 irradiance,const in vec3 geometryP
       const p0 = b.clone().lerp(a, k / a.distanceTo(b)), p1 = b.clone().lerp(c, k / b.distanceTo(c));
       path.add(new THREE.LineCurve3(from, p0)); path.add(new THREE.QuadraticBezierCurve3(p0, b, p1)); from = p1;
     }
-    return mesh(new THREE.TubeGeometry(path, v.length * 14, r, 8, false), material, 0, 0, 0, parent, ink);
+    return hair(mesh(new THREE.TubeGeometry(path, v.length * 14, r, 8, false), material, 0, 0, 0, parent, ink), r);
   }
   function rod(a, b, r, material, parent = world, ink = .5) {
     const av = new THREE.Vector3(...a), bv = new THREE.Vector3(...b), diff = bv.clone().sub(av);
@@ -295,6 +283,8 @@ void RE_IndirectDiffuse_Lambert(const in vec3 irradiance,const in vec3 geometryP
   }
   /** Things without a key-line and without a mirror image: glass, rain, glows, mist. */
   function veil(o) { o.traverse(c => c.layers.set(1)); return o; }
+  /** Fine moving lines (rain, splashes): drawn over the finished sheet at full sharpness. Their shaders use OVER. */
+  function over(o) { o.traverse(c => c.layers.set(RAIN)); return o; }
 
   // ---------------------------------------------------------------- bake
   const roots = new Set();
@@ -302,6 +292,7 @@ void RE_IndirectDiffuse_Lambert(const in vec3 irradiance,const in vec3 geometryP
   function animated(group, { roof = false } = {}) { roots.add(group); group.userData.roof = roof; return group; }
   let partId = 0;
   function bake() {
+    for (const m of [inkMaterial, decalMaterial]) { m.vertexShader = inkVertex; m.fragmentShader = inkFragment(); }
     world.updateMatrixWorld(true);
     const lots = new Map();
     const rootOf = o => { for (let p = o; p; p = p.parent) if (roots.has(p)) return p; return world; };
@@ -332,7 +323,7 @@ void RE_IndirectDiffuse_Lambert(const in vec3 irradiance,const in vec3 geometryP
             nor[q] = nx * l; nor[q + 1] = ny * l; nor[q + 2] = nz * l;
             const dim = side ? .2 : 1; col[q] = d.color.r * dim; col[q + 1] = d.color.g * dim; col[q + 2] = d.color.b * dim;
             const w = (vo + i) * 4; dat[w] = side ? 0 : d.glow; dat[w + 1] = sid; dat[w + 2] = ink; dat[w + 3] = id;
-            const k = (vo + i) * 2; at[k] = U ? d.uv[0] + U[i * 2] * d.uv[2] : -1; at[k + 1] = U ? d.uv[1] + U[i * 2 + 1] * d.uv[3] : -1;
+            const k = (vo + i) * 2; at[k] = U ? d.uv[0] + U[i * 2] * d.uv[2] : -1; at[k + 1] = U ? d.uv[1] + U[i * 2 + 1] * d.uv[3] : o.userData.hair ?? -1;
           }
           const I = g.index?.array, count = I ? I.length : n;
           for (let i = 0; i < count; i++) { const k = flip ? i - 2 * (i % 3) + 2 : i; idx[io + i] = vo + (I ? I[k] : k); }
@@ -344,7 +335,7 @@ void RE_IndirectDiffuse_Lambert(const in vec3 irradiance,const in vec3 geometryP
       g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.setAttribute('aData', new THREE.BufferAttribute(dat, 4)); g.setAttribute('aAtlas', new THREE.BufferAttribute(at, 2));
       g.setIndex(new THREE.BufferAttribute(idx, 1)); tris += ni / 3;
       const out = new THREE.Mesh(g, decal ? decalMaterial : inkMaterial);
-      out.castShadow = cast && !decal; out.receiveShadow = true; out.userData.final = true; if (decal) { out.layers.set(1); out.renderOrder = 2; }
+      out.castShadow = cast && !decal; out.userData.final = true; if (decal) { out.layers.set(1); out.renderOrder = 2; }
       for (const o of list) { while (o.children.length) o.parent.attach(o.children[0]); o.removeFromParent(); }
       root.add(out);
     }
@@ -356,7 +347,7 @@ void RE_IndirectDiffuse_Lambert(const in vec3 irradiance,const in vec3 geometryP
   const kit = {
     THREE, INK, world, uniforms, GLSL_NOISE: NOISE, registerSurface,
     toon, lightMaterial, label, art, GOTHIC, MINCHO,
-    mesh, box, cbox, cyl, tube, pipe, rod, panel, groundPanel, item, prism, instances, veil, animated, bake,
+    mesh, box, cbox, cyl, tube, pipe, rod, panel, groundPanel, item, prism, instances, veil, over, OVER, animated, bake,
     inkMaterial, decalMaterial,
   };
   // Shared pigments, matched to the shop's livery.
@@ -364,6 +355,6 @@ void RE_IndirectDiffuse_Lambert(const in vec3 irradiance,const in vec3 geometryP
   kit.teal = toon('#2f7f74'); kit.cream = toon('#d8ccae'); kit.pink = toon('#c56a62');
   kit.warmLight = lightMaterial('#ffe0a3', 1.75); kit.coolLight = lightMaterial('#e2f2dc', 1.15);
   // Window glass is almost nothing: a breath of tint. (Rain on the panes lives in weather.js.)
-  kit.glass = new THREE.MeshBasicMaterial({ color: '#9fd0cf', transparent: true, opacity: .035, side: THREE.DoubleSide, depthWrite: false });
+  kit.glass = new THREE.MeshBasicMaterial({ color: '#9fd0cf', transparent: true, opacity: .035, forceSinglePass: true, side: THREE.DoubleSide, depthWrite: false });
   return kit;
 }

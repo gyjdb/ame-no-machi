@@ -40,7 +40,8 @@ npm run dev
 | 想改什么 | 从这里开始 |
 | --- | --- |
 | 和纸边框、题签、印章与字体加载 | [index.html](dist/index.html) |
-| 镜头、灯光、动画时序、按键与自适应画质 | [scene.js](dist/scene.js) |
+| 镜头、动画时序、按键与自适应画质 | [scene.js](dist/scene.js) |
+| 灯光与阴影 | [light.js](dist/light.js) |
 | 便利店外墙、招牌、自动门、屋顶与店内陈设 | [shop.js](dist/shop.js) · [interior.js](dist/interior.js) |
 | 道路、信号灯、贩卖机、告示板与三花猫 | [street.js](dist/street.js) · [props.js](dist/props.js) |
 | 远山、雾、雨丝、屋檐滴水与路面倒影 | [town.js](dist/town.js) · [weather.js](dist/weather.js) · [water.js](dist/water.js) |

@@ -659,7 +659,7 @@ export function populateInterior(k) {
       d.geo.dispose();
     }
     const g = new THREE.BufferGeometry(); for (const [n, size] of NAMES) g.setAttribute(n, new THREE.BufferAttribute(out[n], size));
-    const m = new THREE.Mesh(g, inkMaterial); m.castShadow = false; m.receiveShadow = false; m.userData.final = true; world.add(m);
+    const m = new THREE.Mesh(g, inkMaterial); m.castShadow = false; m.userData.final = true; world.add(m);
   }
   return { fixtures, count, tris, steam: { x: oden.x, y: TOP + .10, z: oden.z } };
 }

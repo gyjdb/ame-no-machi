@@ -181,7 +181,7 @@ export function buildStreet(k){
  }
  const urushi=toon('#121521',.05,'street_urushi'),gold=toon('#cfa55c',.55);
  moulding([[-.2,S0],[.135,S0],[.185,S0-.045],[.185,S0-.085]],half,urushi,.8);
- moulding([[.188,S0-.085],[.188,S0-.104]],half,gold,.1);
+ moulding([[.188,S0-.085],[.188,S0-.115]],half,gold,.1);
  moulding([[.185,S0-.104],[.185,S0-.30],[.125,S0-.35],[.04,S0-.35],[.04,S0-.40]],half,urushi,.8);
  const front=half+.185,plateY=S0-.200;
  cbox(4.95,plateY,front+.002,1.06,.178,.022,gold,world,.7,.006);
@@ -220,7 +220,7 @@ export function buildStreet(k){
   const g=new THREE.ExtrudeGeometry(s,{depth:.186,bevelEnabled:false,curveSegments:8});g.rotateX(-PI/2);mesh(g,bed,0,.003,0,world,.4);
  }
  const flags=['#687c87','#637783','#6e828c','#5e727f','#73858d','#667a86'];
- const flag=(x0,x1,z0,z1,tone,top=PT)=>{const m=box((x0+x1)/2,top-.024,(z0+z1)/2,x1-x0-.012,.048,z1-z0-.012,toon(tone,0,'street_paver'),world,.42);m.castShadow=false;};
+ const flag=(x0,x1,z0,z1,tone,top=PT)=>{const m=box((x0+x1)/2,top-.024,(z0+z1)/2,x1-x0-.020,.048,z1-z0-.022,toon(tone,0,'street_paver'),world,.42);m.castShadow=false;};
  // Flagstones in random lengths, laid in courses whose joints run true to the crossing and the tactile tiles.
  const rows=[...runs(-7,-1.80,14),[-1.80,-1.37],...runs(-1.37,-.17,4),[-.17,.26],...runs(.26,1.745,4)];
  for(const [z0,z1]of rows){
@@ -427,7 +427,7 @@ export function buildStreet(k){
  // 電線 — true catenaries. Three fine lines high up, a pair below, then one heavier telephone cable.
  function wire(a,b,sag,r,parts=46,ink=.5){
   const K=.9,c0=Math.cosh(K),pts=[];for(let i=0;i<=parts;i++){const t=i/parts,y=lerp(a[1],b[1],t)-sag*(c0-Math.cosh(K*(2*t-1)))/(c0-1);pts.push(v3(lerp(a[0],b[0],t),y,lerp(a[2],b[2],t)));}
-  const m=mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts),parts,r,6,false),black,0,0,0,world,ink);m.castShadow=false;return t=>{const i=t*parts,q=Math.floor(i);return pts[q].clone().lerp(pts[min(parts,q+1)],i-q);};
+  const m=mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts),parts,r,6,false),black,0,0,0,world,ink);m.castShadow=false;m.userData.hair=r;return t=>{const i=t*parts,q=Math.floor(i);return pts[q].clone().lerp(pts[min(parts,q+1)],i-q);};
  }
  near.hv.forEach((a,i)=>wire(a,far.hv[i],.44+.03*i,.0105));
  near.lv.forEach((a,i)=>wire(a,far.lv[i],.50+.05*i,.0125));

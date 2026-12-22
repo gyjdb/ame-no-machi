@@ -186,10 +186,10 @@ export function buildShop(k){
   c.fillStyle=PAPER;c.fillRect(0,0,W,H);const z=H*.80,y=H*.525,pitch=z*1.03;emblem(c,H*.52,H*.5,H*.43,KOHAKU,PAPER);
   let x=H*1.16;[...'こもれひ'].forEach(ch=>{text(c,ch,x+z/2,y,z,MATSU,{fat:.045});if(ch==='ひ'){leaf(c,x+z*.885,y-z*.215,z*.29,z*.088,-1.60,WAKA);leaf(c,x+z*.995,y-z*.215,z*.29,z*.088,-1.14,KOHAKU);}x+=pitch;});
   x+=z*.34;[...'マート'].forEach(ch=>{text(c,ch,x+z*.44,y+z*.015,z*.90,MATSU,{fat:.045});x+=z*.93;});
- },{px:1024,glow:.94,surf:'shop_light'}),0,world,.02);
+ },{px:2048,glow:.94,surf:'shop_light'}),0,world,.02);
  panel(3.2455,3.914,-1.95,3.0,.50,art(3.0,.50,(c,W,H)=>{
   c.fillStyle=PAPER;c.fillRect(0,0,W,H);emblem(c,H*.52,H*.5,H*.42,KOHAKU,PAPER);text(c,'KOMOREBI',W*.590,H*.545,H*.80,MATSU,{track:.075,fat:.035});
- },{px:640,glow:.94,surf:'shop_light'}),Math.PI/2,world,.02);
+ },{px:1280,glow:.94,surf:'shop_light'}),Math.PI/2,world,.02);
 
  // ------------------------------------------------------------------ canopy: standing-seam copper, hinoki soffit, gutter
  const C=fillet([[-5.08,.85],[-5.08,1.63],[3.47,1.63],[3.47,-3.72]],.05,3),Cin=[[2.96,-3.72],[2.96,.85]];
@@ -260,11 +260,10 @@ export function buildShop(k){
  // Little copper awning.
  const hood=prism([[0,.10],[0,.055],[.66,-.075],[.66,-.045]],1.34,toon('#3b5560',0,'metal'),DX,2.70,.0,rear,1);hood.rotation.y=-Math.PI/2;
  for(const dx of[-.56,.56])rod([DX+dx,2.42,.01],[DX+dx,2.655,.50],.012,M.frame,rear,.5);
- // Enamel lamp on a goose-neck; its light is a real, small one.
+ // Enamel lamp on a goose-neck; light.js knows where it hangs.
  const LX=-.99;disc(LX,2.86,.015,.055,.03,M.frame,rear,16,.6);pipe([[LX,2.86,.02],[LX,2.98,.14],[LX,2.98,.34],[LX,2.80,.40]],.014,M.frame,rear,.09,.6);
  lathe([[0,.050],[.030,.045],[.155,-.045],[.170,-.050],[.165,-.035],[.045,.055],[.032,.10],[0,.10]],LX,2.74,.40,toon('#3b5560'),rear,24,.9);
  lathe([[0,.045],[.030,.040],[.150,-.044]],LX,2.738,.40,lightMaterial('#ffcf8a',.85),rear,24,.02);mesh(new THREE.SphereGeometry(.040,14,10),lightMaterial('#ffe2ac',1.95),LX,2.715,.40,rear,.02);
- const rearLamp=new THREE.PointLight('#ffb765',2.5,4.8,1.35);const rearPool=new THREE.SpotLight('#ffb765',7,7.5,1.22,.85,1.0);rearPool.position.set(-LX,2.80,-5.60);rearPool.target.position.set(-LX-.3,0,-6.05);world.add(rearPool,rearPool.target);rearLamp.position.set(-LX,2.50,-5.50);world.add(rearLamp);
  // Conduit from the lamp round the corner to the meters.
  pipe([[LX,2.90,.03],[LX,3.34,.03],[4.97,3.34,.03]],.013,M.steel,rear,.05,.4);for(let i=0;i<6;i++)box(-.45+i*.95,3.34,.03,.035,.05,.03,M.steel,rear,.3);
 
